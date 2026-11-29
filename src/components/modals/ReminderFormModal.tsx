@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -36,16 +35,17 @@ import {
   WeekdayRecurrenceKey,
   parseRecurrenceWeekdays,
   reminderSchema,
-} from '../types';
-import { useVaultStore } from '../store/useVaultStore';
-import { getSectionPalette, getThemeColors } from '../theme/colors';
-import { LAYOUT } from '../theme/layout';
+} from '../../types';
+import { useShallow } from 'zustand/react/shallow';
+import { useVaultStore } from '../../store/useVaultStore';
+import { getSectionPalette, getThemeColors } from '../../theme/colors';
+import { LAYOUT } from '../../theme/layout';
 import {
   adToBs,
   formatBSDateNepali,
   formatTimeString,
   getNowInNPT,
-} from '../utils/nepaliDate';
+} from '../../utils/nepaliDate';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 import { TimePickerModal } from './TimePickerModal';
 
@@ -82,7 +82,14 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
   initialDateISO,
   onClose,
 }) => {
-  const { settings, addReminder, editReminder, isSubmitting } = useVaultStore();
+  const { settings, addReminder, editReminder, isSubmitting } = useVaultStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      addReminder: s.addReminder,
+      editReminder: s.editReminder,
+      isSubmitting: s.isSubmitting,
+    }))
+  );
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('reminders', isDark);
@@ -175,7 +182,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={[styles.overlay, { backgroundColor: theme.modalOverlay }]}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />
@@ -382,8 +389,8 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                           shouldValidate: true,
                         });
                         if (
-                          (mode.key === 'vibrate' || mode.key === 'both') &&
-                          Platform.OS !== 'web'
+                          mode.key === 'vibrate' ||
+                          mode.key === 'both'
                         ) {
                           try {
                             Vibration.vibrate([0, 200, 100, 300]);

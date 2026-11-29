@@ -1,4 +1,3 @@
-import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,9 +12,8 @@ import { useVaultStore } from '../../store/useVaultStore';
 import { getSectionPalette, getThemeColors } from '../../theme/colors';
 
 /**
- * Monekin `AppBottomBar` (from `lib/app/layout/widgets/app_bottom_bar.dart`)
- * NavigationBar with `surfaceContainerHigh` background and 20% opacity pill indicator.
- * Strictly English labels (`Home`, `Money`, `Items`, `Tracker`, `Reminders`).
+ * Bottom navigation bar with pill indicator and strictly English labels
+ * (`Home`, `Money`, `Items`, `Tracker`, `Reminders`).
  */
 export default function TabsLayout() {
   const themeMode = useVaultStore((s) => s.settings.theme);

@@ -7,7 +7,7 @@ import type { AppSettings } from '../types';
  */
 export const DEFAULT_SETTINGS: AppSettings = {
   userName: '',
-  userTitle: 'Kathmandu, Nepal',
+  userTitle: 'Personal Vault',
   currency: 'NPR',
   language: 'en',
   preferredCalendar: 'BS',
@@ -16,4 +16,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   alarmRepeatCount: 1,
   theme: 'dark',
   privateMode: false,
+  hasCompletedOnboarding: false,
+  appLockEnabled: false,
+  appLockPin: '',
+  categoryBudgets: {},
+  showQuickDockLabels: true,
 };

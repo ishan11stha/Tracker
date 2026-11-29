@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,7 +17,6 @@ import {
   ChevronRight,
   Circle,
   Clock,
-  Edit3,
   Plus,
   Repeat,
   Trash2,
@@ -43,14 +41,17 @@ import {
   ReminderItem,
   formatRecurrenceLabel,
   isReminderCompletedOnDate,
+  isReminderScheduledOnDate,
 } from '../../types';
-import { ReminderFormModal } from '../../components/ReminderFormModal';
+import { ReminderFormModal } from '../../components/modals/ReminderFormModal';
 import { triggerImmediateReminderAlert } from '../../utils/notifications';
+import { compareRemindersByNextOccurrence } from '../../utils/dateRecurrence';
 import {
   HeroCard,
   HeroPillTabs,
 } from '../../components/ui/HeroCard';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { UndoSnackbar } from '../../components/ui/UndoSnackbar';
 
 type ReminderTabKey = 'upcoming' | 'overdue' | 'completed' | 'calendar';
 
@@ -65,12 +66,14 @@ export default function RemindersScreen() {
   const {
     settings,
     reminders,
+    addReminder,
     toggleReminderCompleted,
     removeReminder,
   } = useVaultStore(
     useShallow((s) => ({
       settings: s.settings,
       reminders: s.reminders,
+      addReminder: s.addReminder,
       toggleReminderCompleted: s.toggleReminderCompleted,
       removeReminder: s.removeReminder,
     }))
@@ -83,6 +86,10 @@ export default function RemindersScreen() {
   const currentTime24 = `${String(nptNow.hours).padStart(2, '0')}:${String(
     nptNow.minutes
   ).padStart(2, '0')}`;
+  const nowAnchor = useMemo(
+    () => new Date(),
+    [nptNow.isoDate, nptNow.hours, nptNow.minutes]
+  );
   const todayBS = useMemo(() => adToBs(nptNow.isoDate), [nptNow.isoDate]);
 
   const [activeTab, setActiveTab] = useState<ReminderTabKey>('upcoming');
@@ -111,8 +118,7 @@ export default function RemindersScreen() {
     const completed: ReminderItem[] = [];
 
     for (const r of reminders) {
-      const isRepeating = Boolean(r.recurrence && r.recurrence !== 'none');
-      if (!isRepeating && r.isCompleted) {
+      if (isReminderCompletedOnDate(r, nptNow.isoDate)) {
         completed.push(r);
       } else if (isReminderOverdue(r)) {
         overdue.push(r);
@@ -120,14 +126,21 @@ export default function RemindersScreen() {
         upcoming.push(r);
       }
     }
+    upcoming.sort((a, b) => compareRemindersByNextOccurrence(a, b, nowAnchor));
+    overdue.sort((a, b) => compareRemindersByNextOccurrence(a, b, nowAnchor));
+    completed.sort((a, b) =>
+      `${b.dateISO}T${b.timeString}`.localeCompare(`${a.dateISO}T${a.timeString}`)
+    );
     return { upcoming, overdue, completed };
-  }, [reminders, nptNow.isoDate, currentTime24]);
+  }, [reminders, nptNow.isoDate, currentTime24, nowAnchor]);
 
   const displayedList = useMemo(() => {
     if (activeTab === 'upcoming') return categorized.upcoming;
     if (activeTab === 'overdue') return categorized.overdue;
     if (activeTab === 'completed') return categorized.completed;
-    return reminders.filter((r) => r.dateISO === selectedCalDateISO);
+    return reminders
+      .filter((r) => isReminderScheduledOnDate(r, selectedCalDateISO))
+      .sort((a, b) => a.timeString.localeCompare(b.timeString));
   }, [activeTab, categorized, reminders, selectedCalDateISO]);
 
   // BS Calendar grid for Calendar View tab
@@ -162,15 +175,30 @@ export default function RemindersScreen() {
     }
   };
 
+  const [deletedRemUndo, setDeletedRemUndo] = useState<ReminderItem | null>(
+    null
+  );
+
   const handleDelete = (r: ReminderItem) => {
-    Alert.alert('Delete Reminder', `Delete reminder "${r.title}"?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => removeReminder(r.id),
-      },
-    ]);
+    setDeletedRemUndo(r);
+    void removeReminder(r.id);
+  };
+
+  const handleUndoDeleteRem = async () => {
+    const r = deletedRemUndo;
+    if (!r) return;
+    setDeletedRemUndo(null);
+    await addReminder({
+      title: r.title,
+      description: r.description,
+      dateISO: r.dateISO,
+      timeString: r.timeString,
+      category: r.category,
+      priority: r.priority,
+      recurrence: r.recurrence,
+      alertMode: r.alertMode,
+      completedDates: r.completedDates,
+    });
   };
 
   return (
@@ -193,7 +221,9 @@ export default function RemindersScreen() {
               style={[styles.screenSubtitle, { color: theme.textMuted }]}
               numberOfLines={1}
             >
-              Alarms & schedules (NPT)
+              {settings.preferredCalendar === 'BS'
+                ? 'Alarms & schedules (NPT)'
+                : 'Alarms & schedules'}
             </Text>
           </View>
           <TouchableOpacity
@@ -203,8 +233,10 @@ export default function RemindersScreen() {
             }}
             style={[styles.addBtn, { backgroundColor: palette.accent }]}
           >
-            <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.addBtnText}>Add</Text>
+            <Plus size={15} color={palette.onAccent} strokeWidth={2.5} />
+            <Text style={[styles.addBtnText, { color: palette.onAccent }]}>
+              Add
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -401,9 +433,11 @@ export default function RemindersScreen() {
                           styles.calDayText,
                           {
                             color: isSelected
-                              ? '#FFFFFF'
+                              ? palette.onAccent
                               : cell.weekday === 6
-                              ? '#DC2626'
+                              ? isDark
+                                ? '#F87171'
+                                : '#DC2626'
                               : theme.textPrimary,
                           },
                         ]}
@@ -416,7 +450,7 @@ export default function RemindersScreen() {
                             styles.calDot,
                             {
                               backgroundColor: isSelected
-                                ? '#FFFFFF'
+                                ? palette.onAccent
                                 : palette.accent,
                             },
                           ]}
@@ -482,10 +516,16 @@ export default function RemindersScreen() {
             const checkedToday = isReminderCompletedOnDate(rem, nptNow.isoDate);
             const priorityColor =
               rem.priority === 'High'
-                ? '#DC2626'
+                ? isDark
+                  ? '#F87171'
+                  : '#DC2626'
                 : rem.priority === 'Medium'
-                ? '#D97706'
-                : '#2563EB';
+                ? isDark
+                  ? '#FBBF24'
+                  : '#B45309'
+                : isDark
+                ? '#60A5FA'
+                : '#1D4ED8';
 
             return (
               <View
@@ -494,7 +534,11 @@ export default function RemindersScreen() {
                   styles.reminderCard,
                   {
                     backgroundColor: theme.card,
-                    borderColor: overdue ? '#FCA5A5' : theme.border,
+                    borderColor: overdue
+                      ? isDark
+                        ? '#EF4444'
+                        : '#FCA5A5'
+                      : theme.border,
                   },
                 ]}
               >
@@ -546,7 +590,9 @@ export default function RemindersScreen() {
                       <View
                         style={[
                           styles.priorityBadge,
-                          { backgroundColor: `${priorityColor}18` },
+                          {
+                            backgroundColor: `${priorityColor}${isDark ? '26' : '18'}`,
+                          },
                         ]}
                       >
                         <Text
@@ -590,8 +636,8 @@ export default function RemindersScreen() {
                           { color: theme.textSecondary },
                         ]}
                       >
-                        {formatTimeString(rem.timeString, settings.timeFormat)}{' '}
-                        NPT
+                        {formatTimeString(rem.timeString, settings.timeFormat)}
+                        {settings.preferredCalendar === 'BS' ? ' NPT' : ''}
                       </Text>
                       {rem.recurrence !== 'none' && (
                         <View style={styles.recurBadge}>
@@ -660,7 +706,7 @@ export default function RemindersScreen() {
                         <Text
                           style={[styles.overdueText, { color: '#16A34A' }]}
                         >
-                          Done for today • Stays active for next schedule
+                          Done for today • Returns to Upcoming next schedule
                         </Text>
                       </View>
                     )}
@@ -717,6 +763,16 @@ export default function RemindersScreen() {
           setFormVisible(false);
           setEditingReminder(null);
         }}
+      />
+
+      <UndoSnackbar
+        visible={Boolean(deletedRemUndo)}
+        message={deletedRemUndo ? `Deleted "${deletedRemUndo.title}"` : ''}
+        isDark={isDark}
+        onUndo={() => {
+          void handleUndoDeleteRem();
+        }}
+        onDismiss={() => setDeletedRemUndo(null)}
       />
     </SafeAreaView>
   );

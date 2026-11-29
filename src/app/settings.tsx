@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -23,6 +23,8 @@ import {
   EyeOff,
   FileSpreadsheet,
   Globe,
+  Info,
+  Lock,
   Moon,
   RotateCcw,
   ShieldCheck,
@@ -33,6 +35,7 @@ import {
   Volume2,
   Wallet,
 } from 'lucide-react-native';
+import { useShallow } from 'zustand/react/shallow';
 import { useVaultStore } from '../store/useVaultStore';
 import { getThemeColors } from '../theme/colors';
 import { LAYOUT } from '../theme/layout';
@@ -43,6 +46,7 @@ import {
 } from '../utils/exportBackup';
 import { triggerImmediateReminderAlert } from '../utils/notifications';
 import { getNowInNPT } from '../utils/nepaliDate';
+import { CURRENCY_META, SUPPORTED_CURRENCIES } from '../utils/currency';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -52,12 +56,25 @@ export default function SettingsScreen() {
     getFullBackupPayload,
     restoreFromBackup,
     resetAllData,
-    transactions,
-    items,
-    activities,
-    reminders,
-    savingsGoals,
-  } = useVaultStore();
+    txnCount,
+    itemCount,
+    activityCount,
+    reminderCount,
+    goalCount,
+  } = useVaultStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      updateSettings: s.updateSettings,
+      getFullBackupPayload: s.getFullBackupPayload,
+      restoreFromBackup: s.restoreFromBackup,
+      resetAllData: s.resetAllData,
+      txnCount: s.transactions.length,
+      itemCount: s.items.length,
+      activityCount: s.activities.length,
+      reminderCount: s.reminders.length,
+      goalCount: s.savingsGoals.length,
+    }))
+  );
 
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
@@ -65,12 +82,14 @@ export default function SettingsScreen() {
   const [nameInput, setNameInput] = useState(settings.userName);
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [pinInput, setPinInput] = useState(settings.appLockPin || '');
+  const [pinSaved, setPinSaved] = useState(false);
 
   useEffect(() => {
     setNameInput(settings.userName);
   }, [settings.userName]);
 
-  const activeControlFill = isDark ? '#38BDF8' : '#0F172A';
+  const activeControlFill = isDark ? '#2563EB' : '#0F172A';
 
   const handleSaveProfile = async () => {
     if (!nameInput.trim()) {
@@ -155,10 +174,8 @@ export default function SettingsScreen() {
 
       Alert.alert(
         'Restore VAULT Backup?',
-        `This will restore ${validatedPayload.transactions.length} transactions, ${
-          validatedPayload.items.length
-        } items, ${validatedPayload.activities.length} activities, and ${
-          validatedPayload.reminders.length
+        `This will restore ${validatedPayload.transactions.length} transactions, ${validatedPayload.items.length
+        } items, ${validatedPayload.activities.length} activities, and ${validatedPayload.reminders.length
         } reminders.`,
         [
           { text: 'Cancel', style: 'cancel' },
@@ -325,6 +342,47 @@ export default function SettingsScreen() {
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
               Nepali Date, Time & Language
             </Text>
+          </View>
+
+          {/* Primary Currency */}
+          <View style={styles.settingBlock}>
+            <View style={styles.inlineIconLabel}>
+              <Wallet size={15} color={theme.textSecondary} />
+              <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
+                Primary Currency
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {SUPPORTED_CURRENCIES.map((code) => {
+                const active = settings.currency === code;
+                return (
+                  <TouchableOpacity
+                    key={code}
+                    onPress={() => updateSettings({ currency: code })}
+                    style={[
+                      styles.segmentBtn,
+                      {
+                        flex: 0,
+                        paddingHorizontal: 11,
+                        backgroundColor: active
+                          ? activeControlFill
+                          : theme.inputBg,
+                        borderColor: active ? activeControlFill : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentBtnText,
+                        { color: active ? '#FFFFFF' : theme.textPrimary },
+                      ]}
+                    >
+                      {CURRENCY_META[code].label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
 
           {/* Primary Calendar Display: BS / AD */}
@@ -593,7 +651,7 @@ export default function SettingsScreen() {
             />
           </View>
 
-          {/* Private Mode Toggle (Monekin PrivateModeService) */}
+          {/* Private Mode Toggle */}
           <View
             style={[
               styles.switchRow,
@@ -761,9 +819,9 @@ export default function SettingsScreen() {
           </View>
 
           <Text style={[styles.dbStatsText, { color: theme.textSecondary }]}>
-            Stored locally in SQLite: {transactions.length} transactions •{' '}
-            {savingsGoals.length} goals • {items.length} items •{' '}
-            {activities.length} habits • {reminders.length} reminders
+            Stored locally in SQLite: {txnCount} transactions •{' '}
+            {goalCount} goals • {itemCount} items •{' '}
+            {activityCount} habits • {reminderCount} reminders
           </Text>
 
           <View
@@ -908,7 +966,149 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* 5. Danger Zone: Reset All Sections & Start Fresh */}
+        {/* 5. Security & Home Dock Preferences */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.cardTitleRow}>
+            <Lock size={18} color={isDark ? '#60A5FA' : '#1D4ED8'} />
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+              Security & Interface
+            </Text>
+          </View>
+
+          <View style={styles.settingBlock}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 8,
+              }}
+            >
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text
+                  style={[styles.settingLabel, { color: theme.textPrimary }]}
+                >
+                  4-Digit PIN App Lock
+                </Text>
+                <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                  Require PIN when opening or resuming VAULT
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(settings.appLockEnabled)}
+                onValueChange={(val) => {
+                  if (val && !/^\d{4}$/.test(pinInput)) {
+                    Alert.alert(
+                      'Set a 4-Digit PIN First',
+                      'Enter a 4-digit PIN below and tap Save PIN before enabling App Lock.'
+                    );
+                    return;
+                  }
+                  updateSettings({
+                    appLockEnabled: val,
+                    appLockPin: pinInput,
+                  });
+                }}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput
+                value={pinInput}
+                onChangeText={(txt) =>
+                  setPinInput(txt.replace(/[^0-9]/g, '').slice(0, 4))
+                }
+                placeholder="4-digit PIN (e.g. 1234)"
+                placeholderTextColor={theme.textMuted}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                style={{
+                  flex: 1,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  fontSize: 14,
+                  fontWeight: '700',
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.border,
+                  color: theme.textPrimary,
+                }}
+              />
+              <TouchableOpacity
+                onPress={async () => {
+                  if (!/^\d{4}$/.test(pinInput)) {
+                    Alert.alert('Invalid PIN', 'PIN must be exactly 4 digits.');
+                    return;
+                  }
+                  await updateSettings({
+                    appLockPin: pinInput,
+                    appLockEnabled: true,
+                  });
+                  setPinSaved(true);
+                  setTimeout(() => setPinSaved(false), 2000);
+                }}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: activeControlFill,
+                }}
+              >
+                <Text
+                  style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}
+                >
+                  {pinSaved ? 'Saved' : 'Save PIN'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Text
+              style={{
+                fontSize: 11,
+                color: theme.textMuted,
+                marginTop: 7,
+                lineHeight: 15,
+              }}
+            >
+              100% offline PIN cannot be recovered by email — remember your PIN
+              and keep a JSON backup.
+            </Text>
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingTop: 10,
+              borderTopWidth: 1,
+              borderTopColor: theme.divider,
+            }}
+          >
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
+                Show Home Quick Dock Labels
+              </Text>
+              <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                Display short labels under the 5 Home action icons
+              </Text>
+            </View>
+            <Switch
+              value={settings.showQuickDockLabels !== false}
+              onValueChange={(val) => {
+                void updateSettings({ showQuickDockLabels: val });
+              }}
+            />
+          </View>
+        </View>
+
+        {/* 6. Danger Zone: Reset All Sections & Start Fresh */}
         <View
           style={[
             styles.card,
@@ -952,6 +1152,67 @@ export default function SettingsScreen() {
               </Text>
             </View>
           </TouchableOpacity>
+        </View>
+
+        {/* 7. About VAULT & Offline Privacy Trust Badge */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.cardTitleRow}>
+            <Info size={18} color={isDark ? '#38BDF8' : '#0F172A'} />
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+              About VAULT
+            </Text>
+          </View>
+          <Text
+            style={{
+              fontSize: 13,
+              fontWeight: '700',
+              color: theme.textPrimary,
+              marginBottom: 4,
+            }}
+          >
+            VAULT v1.0.0
+          </Text>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 18,
+              color: theme.textMuted,
+              marginBottom: 10,
+            }}
+          >
+            100% offline-first personal finance, items, habits, and smart
+            reminders vault. Zero cloud accounts, zero ads — your records stay
+            exclusively on your device.
+          </Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 10,
+              backgroundColor: isDark
+                ? 'rgba(52, 211, 153, 0.14)'
+                : '#ECFDF5',
+            }}
+          >
+            <ShieldCheck size={14} color={isDark ? '#34D399' : '#059669'} />
+            <Text
+              style={{
+                fontSize: 11.5,
+                fontWeight: '800',
+                color: isDark ? '#34D399' : '#065F46',
+              }}
+            >
+              Private Offline Storage Active
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>

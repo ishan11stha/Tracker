@@ -34,7 +34,10 @@ export function normalizeQuickText(text: string): string {
     '८': '8',
     '९': '9',
   };
-  let result = text.replace(/[०-९]/g, (ch) => nepaliDigits[ch] || ch);
+  let result = text
+    .replace(/[०-९]/g, (ch) => nepaliDigits[ch] || ch)
+    .replace(/\ba\.m\.?/gi, 'am')
+    .replace(/\bp\.m\.?/gi, 'pm');
   return result.trim();
 }
 
@@ -56,9 +59,9 @@ export function extractAmount(text: string): number | null {
     if (!isNaN(val) && val > 0) return Math.round(val);
   }
 
-  // Currency prefix patterns e.g. "rs. 5000", "rupees 500", "रू 200", "npr 1200"
+  // Currency prefix patterns e.g. "rs. 5000", "rupees 500", "रू 200", "रुपैयाँ 200", "npr 1200"
   const prefixMatch = norm.match(
-    /(?:rs\.?|रू|npr|rupees?|inr|\$)\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)/i
+    /(?:rs\.?|रू\.?|रुपैयाँ|रुपैया|npr|rupees?|rupaiya|inr|\$|₹)\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)/i
   );
   if (prefixMatch) {
     const cleanNum = prefixMatch[1].replace(/,/g, '');
@@ -66,9 +69,9 @@ export function extractAmount(text: string): number | null {
     if (!isNaN(val) && val > 0) return val;
   }
 
-  // Currency suffix patterns e.g. "5000 rs", "500 rupees", "200/-"
+  // Currency suffix patterns e.g. "5000 rs", "500 rupees", "२०० रुपैयाँ", "200/-"
   const suffixMatch = norm.match(
-    /([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)\s*(?:rs\.?|रू|npr|rupees?|inr|\$|\/-)/i
+    /([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)\s*(?:rs\.?|रू\.?|रुपैयाँ|रुपैया|npr|rupees?|rupaiya|inr|\$|₹|\/-)/i
   );
   if (suffixMatch) {
     const cleanNum = suffixMatch[1].replace(/,/g, '');
@@ -147,8 +150,60 @@ export function detectPaymentAndScope(text: string): {
   return { paymentMethod, accountScope };
 }
 
+const MULTILINGUAL_FILLER_WORDS = new Set([
+  // English filler/verbs
+  'i', 'we', 'me', 'my', 'our', 'today', 'yesterday', 'just', 'went', 'go',
+  'to', 'the', 'a', 'an', 'for', 'on', 'in', 'at', 'with', 'via', 'by', 'of',
+  'from', 'into', 'and', 'had', 'ate', 'drank', 'some', 'paid', 'pay', 'spent',
+  'spend', 'bought', 'buy', 'purchased', 'ordered', 'acquired', 'gave', 'cost',
+  'got', 'get', 'received', 'earned', 'deposited', 'added', 'add', 'new',
+  'money', 'rupee', 'rupees', 'rs', 'npr', 'inr', 'bank', 'cash', 'esewa',
+  'khalti', 'card', 'wallet', 'account', 'transfer', 'personal', 'family',
+  // Romanized Nepali filler/verbs
+  'maile', 'ma', 'aaja', 'hijo', 'bholi', 'khaye', 'khako', 'khayeko', 'kine',
+  'kineko', 'diye', 'diyo', 'diyeko', 'tire', 'tiro', 'tireko', 'kharcha',
+  'bata', 'paye', 'payeko', 'aayo', 'aayeko', 'rupaiya', 'rupiya', 'ko', 'le',
+  'lai', 'ra', 'ma', 'rokad', 'ghar', 'parivar',
+  // Devanagari Nepali filler/verbs
+  'मैले', 'म', 'आज', 'हिजो', 'भोलि', 'खाएँ', 'खाए', 'खाएको', 'किनें', 'किने',
+  'किनेको', 'दिएँ', 'दिए', 'दियो', 'दिएको', 'तिरें', 'तिरे', 'तिरेको', 'खर्च',
+  'बाट', 'पाएँ', 'पाए', 'पाएको', 'आयो', 'आएको', 'रुपैयाँ', 'रुपैया', 'रू',
+  'को', 'मा', 'ले', 'लाई', 'र', 'नगद', 'बैंक', 'इसेवा', 'खल्ती',
+]);
+
 /**
- * Smart Category Mapper for common expense/item words
+ * Summarizes any language / long spoken sentence into a concise 1–3 word title
+ * after stripping amounts, currency words, payment methods, and filler verbs.
+ */
+export function summarizeShortTitle(raw: string, fallback: string): string {
+  const cleaned = normalizeQuickText(raw)
+    .replace(
+      /(?:rs\.?|रू\.?|रुपैयाँ|रुपैया|npr|rupees?|rupaiya|inr|\$|₹)?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:rs\.?|रू\.?|रुपैयाँ|रुपैया|npr|rupees?|rupaiya|k|\/-)?/gi,
+      ' '
+    )
+    .replace(/[,.:;!?()[\]"'/-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return fallback;
+
+  const words = cleaned.split(' ').filter((w) => {
+    const low = w.toLowerCase();
+    return low.length > 0 && !MULTILINGUAL_FILLER_WORDS.has(low);
+  });
+
+  if (words.length === 0) return fallback;
+
+  // Keep concise core phrase (up to 3 meaningful words)
+  const concise = words.slice(0, 3).join(' ');
+  const isLatin = /^[A-Za-z]/.test(concise);
+  return isLatin
+    ? concise.charAt(0).toUpperCase() + concise.slice(1)
+    : concise;
+}
+
+/**
+ * Smart Category Mapper for common expense/item words (English + Nepali)
  */
 export function detectCategory(
   title: string
@@ -321,12 +376,15 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
   const lower = norm.toLowerCase();
   const nptNow = getNPTNow();
 
-  // 1. Check for Reminder Intent (supports spoken phrases like "set alarm for 7 am college")
+  // 1. Check for Reminder Intent (English + Nepali spoken phrases)
   if (
     lower.startsWith('remind') ||
     lower.includes('reminder') ||
     lower.includes('alert me') ||
     lower.includes("don't forget") ||
+    lower.includes('samjhau') ||
+    lower.includes('सम्झाउ') ||
+    lower.includes('अलार्म') ||
     /\b(?:set\s+(?:an?\s+)?alarm|wake\s+me\s+up)\b/i.test(lower)
   ) {
     let clean = norm
@@ -334,6 +392,16 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
       .replace(/^reminder(?:\s+to)?\s*/i, '')
       .replace(/^(?:set\s+(?:an?\s+)?alarm|wake\s+me\s+up|alert\s+me)\s*/i, '')
       .trim();
+
+    // Check recurrence: every day / daily / weekdays
+    let recurrence: 'none' | 'daily' | 'sunday,monday,tuesday,wednesday,thursday,friday' = 'none';
+    if (/\b(?:every\s*day|everyday|daily)\b/i.test(clean)) {
+      recurrence = 'daily';
+      clean = clean.replace(/\b(?:every\s*day|everyday|daily)\b/gi, '').trim();
+    } else if (/\b(?:weekdays?|sun\s*[-–to]+\s*fri)\b/i.test(clean)) {
+      recurrence = 'sunday,monday,tuesday,wednesday,thursday,friday';
+      clean = clean.replace(/\b(?:weekdays?|sun\s*[-–to]+\s*fri)\b/gi, '').trim();
+    }
 
     // Check date: tomorrow vs today
     let dateISO = nptNow.isoDate;
@@ -368,7 +436,7 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
 
     // Remove leading filler words like "to ", "about ", "for ", "at "
     clean = clean
-      .replace(/^(?:to|about|for|at)\s+/i, '')
+      .replace(/^(?:(?:to|about|for|at|me|a|an|the)\s+)+/i, '')
       .replace(/\s+/g, ' ')
       .replace(/[,\.]/g, '')
       .trim();
@@ -380,16 +448,22 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
       title,
       dateISO,
       timeString,
+      recurrence,
       category: 'Bills & Finance',
       confidence: 0.95,
-      humanSummary: `Reminder set: "${title}" on ${dateISO} at ${timeString}`,
+      humanSummary:
+        recurrence === 'daily'
+          ? `Daily reminder set: "${title}" at ${timeString}`
+          : recurrence !== 'none'
+            ? `Weekday reminder set: "${title}" at ${timeString}`
+            : `Reminder set: "${title}" on ${dateISO} at ${timeString}`,
     };
   }
 
   // 2. Check for Activity / Habit Intent
   // e.g. "5km run 30 mins", "run 5km 30 mins", "studied 45 mins", "read 20 pages"
   const isActivity =
-    /\b(run|jog|walk|steps?|gym|workout|exercis(?:e|ed)|studied|study|read|reading|meditat(?:e|ed)|water)\b/i.test(
+    /\b(run|ran|jog|jogged|walk|walked|steps?|gym|workout|exercis(?:e|ed|ing)|yoga|cycl(?:e|ing)|swim(?:ming)?|studied|study|studying|read|reading|meditat(?:e|ed|ing)|water)\b/i.test(
       lower
     ) &&
     !lower.includes('bought') &&
@@ -402,12 +476,15 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
     let numericValue = 1;
     let unit = 'mins';
 
-    const numMatch = lower.match(/(\d+(?:\.\d+)?)\s*(km|steps?|pages?|mins?|hrs?|hours?|glasses?)/i);
+    const numMatch = lower.match(
+      /(\d+(?:\.\d+)?)\s*(km|kilometers?|steps?|pages?|minutes?|mins?|hrs?|hours?|glasses?)/i
+    );
     if (numMatch) {
       numericValue = parseFloat(numMatch[1]);
       unit = numMatch[2].toLowerCase();
       if (unit.startsWith('min')) unit = 'mins';
       if (unit.startsWith('hr') || unit.startsWith('hour')) unit = 'hrs';
+      if (unit.startsWith('km') || unit.startsWith('kilometer')) unit = 'km';
       if (unit.startsWith('step')) unit = 'steps';
       if (unit.startsWith('page')) unit = 'pages';
     }
@@ -437,12 +514,12 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
   // 3. Financial Intents (Income vs Expense / Item)
   const amount = extractAmount(norm);
 
-  // Check for Income
-  // Triggers: "get by mom", "got from", "received", "from mom", "salary", "credited", "earned", "gift"
+  // Check for Income (English + Romanized Nepali + Devanagari Nepali)
   const isIncome =
-    /\b(get\s+by|got\s+from|from\s+mom|from\s+dad|received|pocket\s+money|income|salary|credited|earned|gift|bonus|deposit)\b/i.test(
+    /\b(get\s+by|got\s+from|from\s+mom|from\s+dad|received|pocket\s+money|income|salary|credited|earned|gift|bonus|deposit|paye|payeko|aayo|talab)\b/i.test(
       lower
     ) ||
+    /(?:पाएँ|पाए|पाएको|आयो|तलव|आम्दानी)/.test(norm) ||
     (lower.includes('add to bank') && !lower.includes('bought') && !lower.includes('paid') && !lower.includes('spent')) ||
     (lower.includes('add to cash') && !lower.includes('bought') && !lower.includes('paid'));
 
@@ -453,24 +530,16 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
     const finalAmount = amount || 0;
     let title = 'Income Received';
 
-    if (lower.includes('mom') || lower.includes('aama')) {
+    if (lower.includes('mom') || lower.includes('aama') || norm.includes('आमा')) {
       title = 'Received from Mom';
-    } else if (lower.includes('dad') || lower.includes('buba')) {
+    } else if (lower.includes('dad') || lower.includes('buba') || norm.includes('बुबा')) {
       title = 'Received from Dad';
-    } else if (lower.includes('salary')) {
+    } else if (lower.includes('salary') || lower.includes('talab') || norm.includes('तलव')) {
       title = 'Salary Credit';
     } else if (lower.includes('freelance') || lower.includes('client')) {
       title = 'Freelance Payment';
     } else {
-      // Clean up common filler words
-      const cleaned = norm
-        .replace(/^(?:get by|got from|received|add to bank|add to cash)\s*/i, '')
-        .replace(/\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:rs|rupees|npr|k)?\b/gi, '')
-        .replace(/[,\.]/g, '')
-        .trim();
-      if (cleaned.length > 2) {
-        title = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-      }
+      title = summarizeShortTitle(norm, 'Income Received');
     }
 
     const category =
@@ -491,43 +560,27 @@ export function parseQuickInput(rawText: string): ParsedQuickInput {
     };
   }
 
-  // 4. Item Purchase & Expense ("bought notebook, 5000" or "bought laptop 80000")
+  // 4. Item Purchase & Expense (any language: "coffee 250", "paid 250 for coffee", "आज कफी खाएँ २५०", "aaja momo khaye 180")
   const isPurchase =
-    /\b(bought|buy|purchased|ordered|acquired|got\s+new)\b/i.test(lower);
+    /\b(bought|buy|purchased|ordered|acquired|got\s+new|kine|kineko)\b/i.test(lower) ||
+    /(?:किनें|किने|किनेको)/.test(norm);
 
-  // Extract candidate item/expense name (handles natural spoken phrases like "spent 250 on momo", "paid 1500 for wifi")
-  let candidateTitle = norm;
-  if (isPurchase) {
-    candidateTitle = norm.replace(/\b(i\s+)?(bought|buy|purchased|ordered|got\s+new)\b/i, '').trim();
-  } else {
-    candidateTitle = norm
-      .replace(/^(?:i\s+)?(?:spent|spend|paid|pay)\b/i, '')
-      .trim();
-  }
-
-  // Strip amount, payment method, and leading spoken prepositions ("on", "for", "a", "an", "the")
-  candidateTitle = candidateTitle
-    .replace(/\b(?:rs\.?|रू|npr|rupees?|inr|\$)?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:rs\.?|रू|npr|rupees?|k)?\b/gi, '')
-    .replace(/\b(in|with|via|by|to|from)\s+(bank|cash|esewa|khalti|card)\b/gi, '')
-    .replace(/\b(bank|cash|esewa|khalti|card)\b/gi, '')
-    .replace(/[,\.\:\-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^(?:on|for|at|in|a|an|the)\s+/i, '')
-    .replace(/\b(?:for|at|on|from)\s*$/i, '')
-    .trim();
-
-  if (!candidateTitle) {
-    candidateTitle = isPurchase ? 'Purchased Item' : 'Expense';
-  } else {
-    candidateTitle = candidateTitle.charAt(0).toUpperCase() + candidateTitle.slice(1);
-  }
+  const candidateTitle = summarizeShortTitle(
+    norm,
+    isPurchase ? 'Purchased Item' : 'Expense'
+  );
 
   const { expenseCategory, itemCategory, isItemLike } = detectCategory(candidateTitle);
   const finalAmount = amount || 0;
 
-  // If user says "bought notebook, 5000", we should record the expense AND place the item in items inventory!
-  const isItemAndExpense = isPurchase || isItemLike;
+  // Auto-catalog into Items inventory only for durable purchases (not food/dining/transport/utilities)
+  const isNonItemCategory =
+    expenseCategory === 'Food & Dining' ||
+    expenseCategory === 'Groceries' ||
+    expenseCategory === 'Transport' ||
+    expenseCategory === 'Rent & Utilities' ||
+    expenseCategory === 'Health & Medical';
+  const isItemAndExpense = isItemLike || (isPurchase && !isNonItemCategory);
 
   return {
     rawText,

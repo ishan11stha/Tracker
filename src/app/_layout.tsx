@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -11,22 +11,41 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useVaultStore } from '../store/useVaultStore';
 import { getThemeColors } from '../theme/colors';
-import { AppErrorBoundary } from '../components/AppErrorBoundary';
+import { AppErrorBoundary } from '../components/system/AppErrorBoundary';
+import { OnboardingModal } from '../components/modals/OnboardingModal';
+import { AppLockGate } from '../components/system/AppLockGate';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   const router = useRouter();
-  const { isHydrated, hydrateFromDB, themeMode, error, clearError } =
-    useVaultStore(
-      useShallow((s) => ({
-        isHydrated: s.isHydrated,
-        hydrateFromDB: s.hydrateFromDB,
-        themeMode: s.settings.theme,
-        error: s.error,
-        clearError: s.clearError,
-      }))
-    );
+  const {
+    isHydrated,
+    hydrateFromDB,
+    themeMode,
+    hasCompletedOnboarding,
+    appLockEnabled,
+    appLockPin,
+    hasExistingData,
+    error,
+    clearError,
+  } = useVaultStore(
+    useShallow((s) => ({
+      isHydrated: s.isHydrated,
+      hydrateFromDB: s.hydrateFromDB,
+      themeMode: s.settings.theme,
+      hasCompletedOnboarding: Boolean(s.settings.hasCompletedOnboarding),
+      appLockEnabled: Boolean(s.settings.appLockEnabled),
+      appLockPin: s.settings.appLockPin || '',
+      hasExistingData:
+        s.transactions.length > 0 ||
+        s.items.length > 0 ||
+        s.activities.length > 0 ||
+        s.reminders.length > 0,
+      error: s.error,
+      clearError: s.clearError,
+    }))
+  );
   const isDark = themeMode === 'dark';
   const theme = getThemeColors(isDark);
 
@@ -40,6 +59,8 @@ export default function RootLayout() {
     }
   }, [isHydrated]);
 
+  const handledNotifIdRef = useRef<string | null>(null);
+
   // Tap-to-Open Reminders when the user taps a VAULT Android notification
   useEffect(() => {
     if (!isHydrated) return;
@@ -49,12 +70,16 @@ export default function RootLayout() {
       response: Notifications.NotificationResponse | null
     ) => {
       if (!active || !response) return;
+      const notifId = response.notification.request.identifier;
+      if (notifId && handledNotifIdRef.current === notifId) return;
+      handledNotifIdRef.current = notifId || 'handled';
       const route = response.notification.request.content.data?.route;
       if (typeof route === 'string' && route.startsWith('/')) {
         router.push(route as '/(tabs)/reminders');
       } else {
         router.push('/(tabs)/reminders');
       }
+      Notifications.clearLastNotificationResponseAsync?.().catch(() => {});
     };
 
     Notifications.getLastNotificationResponseAsync()
@@ -122,33 +147,46 @@ export default function RootLayout() {
             />
           </View>
         ) : (
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: 'slide_from_right',
-              animationDuration: 180,
-              freezeOnBlur: true,
-              contentStyle: { backgroundColor: statusBarBackground },
-            }}
-          >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen
-              name="settings"
-              options={{
+          <>
+            <Stack
+              screenOptions={{
                 headerShown: false,
-                presentation: 'card',
                 animation: 'slide_from_right',
+                animationDuration: 180,
+                freezeOnBlur: true,
+                contentStyle: { backgroundColor: statusBarBackground },
               }}
+            >
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen
+                name="settings"
+                options={{
+                  headerShown: false,
+                  presentation: 'card',
+                  animation: 'slide_from_right',
+                }}
+              />
+              <Stack.Screen
+                name="goals"
+                options={{
+                  headerShown: false,
+                  presentation: 'card',
+                  animation: 'slide_from_right',
+                }}
+              />
+            </Stack>
+
+            <OnboardingModal
+              visible={!hasCompletedOnboarding && !hasExistingData}
+              onComplete={() => {}}
             />
-            <Stack.Screen
-              name="goals"
-              options={{
-                headerShown: false,
-                presentation: 'card',
-                animation: 'slide_from_right',
-              }}
+
+            <AppLockGate
+              enabled={appLockEnabled}
+              pin={appLockPin}
+              isDark={isDark}
             />
-          </Stack>
+          </>
         )}
       </AppErrorBoundary>
     </SafeAreaProvider>

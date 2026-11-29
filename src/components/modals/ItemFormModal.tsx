@@ -3,7 +3,6 @@ import {
   Image,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,21 +28,22 @@ import {
   ItemStatus,
   PersonalItem,
   itemSchema,
-} from '../types';
-import { useVaultStore } from '../store/useVaultStore';
-import { getSectionPalette, getThemeColors } from '../theme/colors';
-import { LAYOUT } from '../theme/layout';
+} from '../../types';
+import { useShallow } from 'zustand/react/shallow';
+import { useVaultStore } from '../../store/useVaultStore';
+import { getSectionPalette, getThemeColors } from '../../theme/colors';
+import { LAYOUT } from '../../theme/layout';
 import {
   adToBs,
   formatADDateFull,
   formatBSDateNepali,
   getNowInNPT,
-} from '../utils/nepaliDate';
-import { persistItemImage } from '../utils/itemImages';
+} from '../../utils/nepaliDate';
+import { persistItemImage } from '../../utils/itemImages';
 import {
   sanitizeDecimalInput,
   sanitizeIntegerInput,
-} from '../utils/numberInput';
+} from '../../utils/numberInput';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 interface ItemFormModalProps {
@@ -69,7 +69,14 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   editingItem = null,
   onClose,
 }) => {
-  const { settings, addItem, editItem, isSubmitting } = useVaultStore();
+  const { settings, addItem, editItem, isSubmitting } = useVaultStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      addItem: s.addItem,
+      editItem: s.editItem,
+      isSubmitting: s.isSubmitting,
+    }))
+  );
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('items', isDark);
@@ -198,7 +205,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={[styles.overlay, { backgroundColor: theme.modalOverlay }]}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />

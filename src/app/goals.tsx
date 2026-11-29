@@ -35,7 +35,7 @@ import { SavingsGoal } from '../types';
 import {
   SavingsGoalFormModal,
   renderGoalIcon,
-} from '../components/SavingsGoalFormModal';
+} from '../components/modals/SavingsGoalFormModal';
 import { HeroCard, HeroPillTabs } from '../components/ui/HeroCard';
 import { EmptyState } from '../components/ui/EmptyState';
 

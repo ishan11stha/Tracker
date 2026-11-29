@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,17 +28,18 @@ import {
   Transaction,
   TransactionType,
   transactionSchema,
-} from '../types';
-import { useVaultStore } from '../store/useVaultStore';
-import { getSectionPalette, getThemeColors } from '../theme/colors';
-import { LAYOUT } from '../theme/layout';
+} from '../../types';
+import { useShallow } from 'zustand/react/shallow';
+import { useVaultStore } from '../../store/useVaultStore';
+import { getSectionPalette, getThemeColors } from '../../theme/colors';
+import { LAYOUT } from '../../theme/layout';
 import {
   adToBs,
   formatADDateFull,
   formatBSDateNepali,
   getNowInNPT,
-} from '../utils/nepaliDate';
-import { sanitizeDecimalInput } from '../utils/numberInput';
+} from '../../utils/nepaliDate';
+import { sanitizeDecimalInput } from '../../utils/numberInput';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 interface TransactionFormModalProps {
@@ -67,7 +67,14 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   onClose,
 }) => {
   const { settings, addTransaction, editTransaction, isSubmitting } =
-    useVaultStore();
+    useVaultStore(
+      useShallow((s) => ({
+        settings: s.settings,
+        addTransaction: s.addTransaction,
+        editTransaction: s.editTransaction,
+        isSubmitting: s.isSubmitting,
+      }))
+    );
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('money', isDark);
@@ -175,7 +182,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={[styles.overlay, { backgroundColor: theme.modalOverlay }]}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />

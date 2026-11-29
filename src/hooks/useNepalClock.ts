@@ -23,12 +23,13 @@ export interface NepalClockState {
 }
 
 /**
- * Isolated hook for live Nepal Standard Time (Asia/Kathmandu, UTC+05:45)
- * and current Bikram Sambat date.
+ * Isolated live clock hook supporting Nepal Standard Time (UTC+05:45) for BS mode
+ * and device-local time for worldwide Gregorian (AD) mode.
  */
 export function useNepalClock(
   timeFormat: '12h' | '24h' = '12h',
-  includeSeconds = true
+  includeSeconds = true,
+  useLocalTime = false
 ): NepalClockState {
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -59,27 +60,54 @@ export function useNepalClock(
     };
   }, [includeSeconds]);
 
-  const npt = useMemo(() => getNowInNPT(now), [now]);
-  const bsDate = useMemo(() => adToBs(npt.isoDate), [npt.isoDate]);
+  const timeParts = useMemo(() => {
+    if (!useLocalTime) {
+      return getNowInNPT(now);
+    }
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    const hours = now.getHours();
+    const minutes = now.getMinutes();
+    const seconds = now.getSeconds();
+    const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(
+      day
+    ).padStart(2, '0')}`;
+    return { isoDate, hours, minutes, seconds };
+  }, [now, useLocalTime]);
+
+  const bsDate = useMemo(() => adToBs(timeParts.isoDate), [timeParts.isoDate]);
   const bsNepaliText = useMemo(() => formatBSDateNepali(bsDate, true), [bsDate]);
   const bsEnglishText = useMemo(
     () => formatBSDateEnglish(bsDate, false),
     [bsDate]
   );
   const adFullText = useMemo(
-    () => formatADDateFull(npt.isoDate),
-    [npt.isoDate]
+    () => formatADDateFull(timeParts.isoDate),
+    [timeParts.isoDate]
   );
-  const liveTimeText = useMemo(
-    () => formatNPTTime(timeFormat, includeSeconds, now),
-    [timeFormat, includeSeconds, now]
-  );
+  const liveTimeText = useMemo(() => {
+    if (!useLocalTime) {
+      return formatNPTTime(timeFormat, includeSeconds, now);
+    }
+    const mm = String(timeParts.minutes).padStart(2, '0');
+    const ss = String(timeParts.seconds).padStart(2, '0');
+    if (timeFormat === '24h') {
+      const hh = String(timeParts.hours).padStart(2, '0');
+      return includeSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+    }
+    const suffix = timeParts.hours >= 12 ? 'PM' : 'AM';
+    const h12 = timeParts.hours % 12 || 12;
+    return includeSeconds
+      ? `${h12}:${mm}:${ss} ${suffix}`
+      : `${h12}:${mm} ${suffix}`;
+  }, [timeFormat, includeSeconds, now, useLocalTime, timeParts]);
 
   return {
-    isoDate: npt.isoDate,
-    hours: npt.hours,
-    minutes: npt.minutes,
-    seconds: npt.seconds,
+    isoDate: timeParts.isoDate,
+    hours: timeParts.hours,
+    minutes: timeParts.minutes,
+    seconds: timeParts.seconds,
     bsDate,
     bsNepaliText,
     bsEnglishText,

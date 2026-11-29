@@ -1,18 +1,73 @@
-/**
- * Nepali Rupee (NPR) & multi-currency formatter
- * Formats numbers using Nepali/South Asian digit grouping (e.g., 1,25,000.00)
- * Supports Monekin's Private Mode masking and split currency parts.
- */
+import type { SupportedCurrency } from '../types';
 
+export const CURRENCY_META: Record<
+  SupportedCurrency,
+  { symbol: string; label: string; southAsian: boolean }
+> = {
+  USD: { symbol: '$', label: 'USD ($)', southAsian: false },
+  EUR: { symbol: '€', label: 'EUR (€)', southAsian: false },
+  GBP: { symbol: '£', label: 'GBP (£)', southAsian: false },
+  INR: { symbol: '₹', label: 'INR (₹)', southAsian: true },
+  NPR: { symbol: 'NPR', label: 'NPR (रू)', southAsian: true },
+  AUD: { symbol: 'A$', label: 'AUD (A$)', southAsian: false },
+  CAD: { symbol: 'C$', label: 'CAD (C$)', southAsian: false },
+  JPY: { symbol: '¥', label: 'JPY (¥)', southAsian: false },
+};
+
+export const SUPPORTED_CURRENCIES: SupportedCurrency[] = [
+  'USD',
+  'EUR',
+  'GBP',
+  'INR',
+  'NPR',
+  'AUD',
+  'CAD',
+  'JPY',
+];
+
+/**
+ * Multi-currency formatter supporting both South Asian (Lakh/Crore) and
+ * international (K/M/B) digit grouping, Private Mode masking, and split parts.
+ */
 export function getCurrencySymbol(
-  currency: 'NPR' | 'USD' | 'INR' = 'NPR'
+  currency: SupportedCurrency = 'NPR'
 ): string {
-  return currency === 'NPR' ? 'NPR ' : currency === 'INR' ? '₹' : '$';
+  if (currency === 'NPR') return 'NPR ';
+  return CURRENCY_META[currency]?.symbol ?? '$';
+}
+
+function formatCompactValue(
+  absVal: number,
+  southAsian: boolean
+): string | null {
+  if (southAsian) {
+    if (absVal >= 10_000_000) return `${(absVal / 10_000_000).toFixed(2)} Cr`;
+    if (absVal >= 100_000) return `${(absVal / 100_000).toFixed(2)} L`;
+    return null;
+  }
+  if (absVal >= 1_000_000_000) return `${(absVal / 1_000_000_000).toFixed(2)}B`;
+  if (absVal >= 1_000_000) return `${(absVal / 1_000_000).toFixed(2)}M`;
+  if (absVal >= 100_000) return `${(absVal / 1_000).toFixed(1)}K`;
+  return null;
+}
+
+function formatIntegerGrouping(intPart: string, southAsian: boolean): string {
+  if (southAsian) {
+    if (intPart.length > 3) {
+      const lastThree = intPart.slice(-3);
+      const otherNumbers = intPart.slice(0, -3);
+      return (
+        otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + lastThree
+      );
+    }
+    return intPart;
+  }
+  return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 export function formatCurrencyParts(
   amount: number,
-  currency: 'NPR' | 'USD' | 'INR' = 'NPR',
+  currency: SupportedCurrency = 'NPR',
   compact = false,
   privateMode = false
 ): {
@@ -21,7 +76,8 @@ export function formatCurrencyParts(
   integerPart: string;
   decimalPart: string;
 } {
-  const symbol = currency === 'NPR' ? 'NPR' : currency === 'INR' ? '₹' : '$';
+  const meta = CURRENCY_META[currency] ?? CURRENCY_META.NPR;
+  const symbol = meta.symbol;
   if (privateMode) {
     return {
       sign: '',
@@ -35,53 +91,37 @@ export function formatCurrencyParts(
   const absVal = Math.abs(Number(amount) || 0);
   const sign = isNegative ? '−' : '';
 
-  if (compact && absVal >= 10000000) {
-    return {
-      sign,
-      symbol,
-      integerPart: `${(absVal / 10000000).toFixed(2)} Cr`,
-      decimalPart: '',
-    };
-  }
-  if (compact && absVal >= 100000) {
-    return {
-      sign,
-      symbol,
-      integerPart: `${(absVal / 100000).toFixed(2)} L`,
-      decimalPart: '',
-    };
+  if (compact) {
+    const compacted = formatCompactValue(absVal, meta.southAsian);
+    if (compacted) {
+      return {
+        sign,
+        symbol,
+        integerPart: compacted,
+        decimalPart: '',
+      };
+    }
   }
 
-  const hasDecimals = absVal % 1 !== 0;
+  const hasDecimals = currency !== 'JPY' && absVal % 1 !== 0;
   const fixed = hasDecimals ? absVal.toFixed(2) : Math.round(absVal).toString();
   const [intPart, decPart] = fixed.split('.');
-
-  let formattedInt = intPart;
-  if (currency === 'NPR' || currency === 'INR') {
-    if (intPart.length > 3) {
-      const lastThree = intPart.slice(-3);
-      const otherNumbers = intPart.slice(0, -3);
-      formattedInt =
-        otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + lastThree;
-    }
-  } else {
-    formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  }
 
   return {
     sign,
     symbol,
-    integerPart: formattedInt,
+    integerPart: formatIntegerGrouping(intPart, meta.southAsian),
     decimalPart: decPart ? `.${decPart}` : '',
   };
 }
 
 export function formatCurrency(
   amount: number,
-  currency: 'NPR' | 'USD' | 'INR' = 'NPR',
+  currency: SupportedCurrency = 'NPR',
   compact = false,
   privateMode = false
 ): string {
+  const meta = CURRENCY_META[currency] ?? CURRENCY_META.NPR;
   const sym = getCurrencySymbol(currency);
   if (privateMode) {
     return `${sym}••••`;
@@ -90,29 +130,18 @@ export function formatCurrency(
   const isNegative = amount < 0;
   const absVal = Math.abs(Number(amount) || 0);
 
-  if (compact && absVal >= 10000000) {
-    return `${isNegative ? '-' : ''}${sym}${(absVal / 10000000).toFixed(2)} Cr`;
-  }
-  if (compact && absVal >= 100000) {
-    return `${isNegative ? '-' : ''}${sym}${(absVal / 100000).toFixed(2)} L`;
+  if (compact) {
+    const compacted = formatCompactValue(absVal, meta.southAsian);
+    if (compacted) {
+      return `${isNegative ? '-' : ''}${sym}${compacted}`;
+    }
   }
 
-  const hasDecimals = absVal % 1 !== 0;
+  const hasDecimals = currency !== 'JPY' && absVal % 1 !== 0;
   const fixed = hasDecimals ? absVal.toFixed(2) : Math.round(absVal).toString();
   const [intPart, decPart] = fixed.split('.');
 
-  let formattedInt = intPart;
-  if (currency === 'NPR' || currency === 'INR') {
-    if (intPart.length > 3) {
-      const lastThree = intPart.slice(-3);
-      const otherNumbers = intPart.slice(0, -3);
-      formattedInt =
-        otherNumbers.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + lastThree;
-    }
-  } else {
-    formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  }
-
+  const formattedInt = formatIntegerGrouping(intPart, meta.southAsian);
   const finalNumber = decPart ? `${formattedInt}.${decPart}` : formattedInt;
   return `${isNegative ? '- ' : ''}${sym}${finalNumber}`;
 }

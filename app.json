@@ -2,8 +2,9 @@
   "expo": {
     "name": "VAULT",
     "slug": "vault-personal-tracker",
+    "owner": "test98",
     "scheme": "vault",
-    "version": "1.2.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -12,17 +13,18 @@
     ],
     "android": {
       "package": "com.vault.lifetracker",
-      "versionCode": 3,
+      "versionCode": 1,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#0F172A",
+        "backgroundColor": "#090D1A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -44,7 +46,7 @@
         {
           "photosPermission": "VAULT accesses your photos so you can attach images to your tracked personal items.",
           "cameraPermission": "VAULT uses your camera so you can photograph personal items for your inventory.",
-          "microphonePermission": false
+          "microphonePermission": "VAULT uses your microphone for voice quick input."
         }
       ],
       "expo-sharing",
@@ -76,11 +78,20 @@
           }
         }
       ],
-      "expo-speech-recognition"
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow VAULT to use the microphone for voice quick input.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
+        }
+      ]
     ],
     "extra": {
       "eas": {
-        "projectId": "1605a62a-85ea-4abd-aae4-e16132954a4b"
+        "projectId": "e9d584e5-b3b3-491c-935c-2dd48ba03113"
       }
     }
   }

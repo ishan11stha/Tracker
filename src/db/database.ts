@@ -392,12 +392,64 @@ export async function dbDeleteTransaction(id: string): Promise<void> {
   });
 }
 
-// Accounts read (Multi-wallet & Scope tracking)
+// Accounts CRUD (Multi-wallet & Scope tracking)
 export async function dbGetAllAccounts(): Promise<Account[]> {
   const db = await getDatabase();
   return await db.getAllAsync<Account>(
     `SELECT * FROM accounts ORDER BY scope ASC, createdAt ASC`
   );
+}
+
+export async function dbInsertAccount(account: Account): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO accounts (id, name, scope, initialBalance, paymentMethod, color, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      account.id,
+      account.name,
+      account.scope,
+      account.initialBalance,
+      account.paymentMethod,
+      account.color || '#2563EB',
+      account.createdAt,
+      account.updatedAt,
+    ]
+  );
+}
+
+export async function dbUpdateAccount(account: Account): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE accounts
+     SET name = ?, scope = ?, initialBalance = ?, paymentMethod = ?, color = ?, updatedAt = ?
+     WHERE id = ?`,
+    [
+      account.name,
+      account.scope,
+      account.initialBalance,
+      account.paymentMethod,
+      account.color || '#2563EB',
+      account.updatedAt,
+      account.id,
+    ]
+  );
+}
+
+export async function dbDeleteAccount(
+  id: string,
+  fallbackAccountId?: string
+): Promise<void> {
+  const db = await getDatabase();
+  await db.withTransactionAsync(async () => {
+    if (fallbackAccountId) {
+      await db.runAsync(
+        `UPDATE transactions SET accountId = ? WHERE accountId = ?`,
+        [fallbackAccountId, id]
+      );
+    }
+    await db.runAsync(`DELETE FROM accounts WHERE id = ?`, [id]);
+  });
 }
 
 // Items CRUD & History
@@ -888,8 +940,8 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
 
     for (const rem of payload.reminders || []) {
       await db.runAsync(
-        `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, notificationId, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, completedDates, notificationId, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rem.id,
           rem.title,
@@ -901,6 +953,7 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           rem.recurrence || 'none',
           rem.alertMode || 'both',
           rem.isCompleted ? 1 : 0,
+          JSON.stringify(rem.completedDates || []),
           rem.notificationId || '',
           rem.createdAt,
           rem.updatedAt,

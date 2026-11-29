@@ -5,6 +5,7 @@ export interface SectionPalette {
   surface: string;
   surfaceHigh: string;
   accent: string;
+  onAccent: string;
   accentSoft: string;
   accentBorder: string;
   accentText: string;
@@ -12,8 +13,8 @@ export interface SectionPalette {
 }
 
 /**
- * Monekin-inspired Design System Tokens blended with VAULT Section Identities.
- * Brand Blue: #0F3375 | Success: #37A13B | Danger: #EF4444
+ * VAULT Design System Tokens & Section Identities.
+ * Brand Blue: #0F3375 | Success: #059669 | Danger: #DC2626
  */
 export const SECTION_COLORS: Record<SectionKey, SectionPalette> = {
   dashboard: {
@@ -21,6 +22,7 @@ export const SECTION_COLORS: Record<SectionKey, SectionPalette> = {
     surface: '#FFFFFF',
     surfaceHigh: '#F1F5F9',
     accent: '#0F172A',
+    onAccent: '#FFFFFF',
     accentSoft: '#EEF2F6',
     accentBorder: '#CBD5E1',
     accentText: '#0F172A',
@@ -30,7 +32,8 @@ export const SECTION_COLORS: Record<SectionKey, SectionPalette> = {
     background: '#F8FAFC',
     surface: '#FFFFFF',
     surfaceHigh: '#F1F5F9',
-    accent: '#10B981',
+    accent: '#059669',
+    onAccent: '#FFFFFF',
     accentSoft: '#ECFDF5',
     accentBorder: '#A7F3D0',
     accentText: '#065F46',
@@ -41,6 +44,7 @@ export const SECTION_COLORS: Record<SectionKey, SectionPalette> = {
     surface: '#FFFFFF',
     surfaceHigh: '#F1F5F9',
     accent: '#2563EB',
+    onAccent: '#FFFFFF',
     accentSoft: '#EFF6FF',
     accentBorder: '#BFDBFE',
     accentText: '#1E40AF',
@@ -51,6 +55,7 @@ export const SECTION_COLORS: Record<SectionKey, SectionPalette> = {
     surface: '#FFFFFF',
     surfaceHigh: '#F1F5F9',
     accent: '#7C3AED',
+    onAccent: '#FFFFFF',
     accentSoft: '#F5F3FF',
     accentBorder: '#DDD6FE',
     accentText: '#5B21B6',
@@ -61,6 +66,7 @@ export const SECTION_COLORS: Record<SectionKey, SectionPalette> = {
     surface: '#FFFFFF',
     surfaceHigh: '#F1F5F9',
     accent: '#EA580C',
+    onAccent: '#FFFFFF',
     accentSoft: '#FFF7ED',
     accentBorder: '#FED7AA',
     accentText: '#9A3412',
@@ -74,7 +80,8 @@ export const SECTION_COLORS_DARK: Record<SectionKey, SectionPalette> = {
     surface: '#131A29',
     surfaceHigh: '#1E293B',
     accent: '#38BDF8',
-    accentSoft: 'rgba(56, 189, 248, 0.16)',
+    onAccent: '#0B0F19',
+    accentSoft: 'rgba(56, 189, 248, 0.18)',
     accentBorder: '#1E293B',
     accentText: '#F8FAFC',
     badgeBg: '#1E293B',
@@ -84,7 +91,8 @@ export const SECTION_COLORS_DARK: Record<SectionKey, SectionPalette> = {
     surface: '#131A29',
     surfaceHigh: '#1E293B',
     accent: '#34D399',
-    accentSoft: 'rgba(52, 211, 153, 0.16)',
+    onAccent: '#0B0F19',
+    accentSoft: 'rgba(52, 211, 153, 0.18)',
     accentBorder: '#1E293B',
     accentText: '#ECFDF5',
     badgeBg: '#1E293B',
@@ -94,7 +102,8 @@ export const SECTION_COLORS_DARK: Record<SectionKey, SectionPalette> = {
     surface: '#131A29',
     surfaceHigh: '#1E293B',
     accent: '#60A5FA',
-    accentSoft: 'rgba(96, 165, 250, 0.16)',
+    onAccent: '#0B0F19',
+    accentSoft: 'rgba(96, 165, 250, 0.18)',
     accentBorder: '#1E293B',
     accentText: '#EFF6FF',
     badgeBg: '#1E293B',
@@ -104,7 +113,8 @@ export const SECTION_COLORS_DARK: Record<SectionKey, SectionPalette> = {
     surface: '#131A29',
     surfaceHigh: '#1E293B',
     accent: '#A78BFA',
-    accentSoft: 'rgba(167, 139, 250, 0.16)',
+    onAccent: '#0B0F19',
+    accentSoft: 'rgba(167, 139, 250, 0.18)',
     accentBorder: '#1E293B',
     accentText: '#F5F3FF',
     badgeBg: '#1E293B',
@@ -114,7 +124,8 @@ export const SECTION_COLORS_DARK: Record<SectionKey, SectionPalette> = {
     surface: '#131A29',
     surfaceHigh: '#1E293B',
     accent: '#FB923C',
-    accentSoft: 'rgba(251, 146, 60, 0.16)',
+    onAccent: '#0B0F19',
+    accentSoft: 'rgba(251, 146, 60, 0.18)',
     accentBorder: '#1E293B',
     accentText: '#FFF7ED',
     badgeBg: '#1E293B',
@@ -123,20 +134,20 @@ export const SECTION_COLORS_DARK: Record<SectionKey, SectionPalette> = {
 
 export const COLORS = {
   light: {
-    brand: '#0F3375',
-    textPrimary: '#1E242B',
-    textSecondary: '#434343', // Monekin textBody
-    textMuted: '#7B7B7B', // Monekin textHint
+    brand: '#1D4ED8',
+    textPrimary: '#0F172A',
+    textSecondary: '#334155',
+    textMuted: '#64748B',
     card: '#FFFFFF',
     surfaceContainerHigh: '#EEF1F6',
     border: '#E2E8F0',
     divider: '#F1F5F9',
-    income: '#37A13B', // Monekin success
-    incomeBg: 'rgba(55, 161, 59, 0.16)',
-    expense: '#EF4444', // Monekin danger
-    expenseBg: 'rgba(239, 68, 68, 0.16)',
-    warning: '#D97706',
-    warningBg: 'rgba(217, 119, 6, 0.16)',
+    income: '#15803D',
+    incomeBg: 'rgba(21, 128, 61, 0.14)',
+    expense: '#DC2626',
+    expenseBg: 'rgba(220, 38, 38, 0.14)',
+    warning: '#B45309',
+    warningBg: 'rgba(180, 83, 9, 0.14)',
     info: '#1D4ED8',
     infoBg: 'rgba(29, 78, 216, 0.14)',
     tabBar: '#FFFFFF',
@@ -145,22 +156,22 @@ export const COLORS = {
     inputBg: '#F8FAFC',
   },
   dark: {
-    brand: '#8086B1',
-    textPrimary: '#F0F6FC',
-    textSecondary: '#D3D3D3', // Monekin dark textBody
-    textMuted: '#999999', // Monekin dark textHint
+    brand: '#93C5FD',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
     card: '#161B22',
     surfaceContainerHigh: '#21262D',
     border: '#30363D',
     divider: '#21262D',
-    income: '#8BC34A',
-    incomeBg: 'rgba(139, 195, 74, 0.18)',
-    expense: '#FF5252',
-    expenseBg: 'rgba(255, 82, 82, 0.18)',
+    income: '#4ADE80',
+    incomeBg: 'rgba(74, 222, 128, 0.18)',
+    expense: '#F87171',
+    expenseBg: 'rgba(248, 113, 113, 0.18)',
     warning: '#FBBF24',
-    warningBg: 'rgba(251, 191, 36, 0.18)',
+    warningBg: 'rgba(251, 191, 36, 0.2)',
     info: '#60A5FA',
-    infoBg: 'rgba(96, 165, 250, 0.18)',
+    infoBg: 'rgba(96, 165, 250, 0.2)',
     tabBar: '#161B22',
     tabBarBorder: '#30363D',
     modalOverlay: 'rgba(0, 0, 0, 0.72)',
@@ -168,18 +179,37 @@ export const COLORS = {
   },
 };
 
-export const CATEGORY_PALETTE = [
-  '#0F3375',
-  '#37A13B',
-  '#2563EB',
-  '#EA580C',
-  '#7C3AED',
-  '#0891B2',
-  '#D97706',
-  '#DC2626',
-  '#4F46E5',
+export const CATEGORY_PALETTE_LIGHT = [
+  '#1D4ED8',
   '#059669',
+  '#D97706',
+  '#7C3AED',
+  '#DC2626',
+  '#0891B2',
+  '#C2410C',
+  '#4F46E5',
+  '#0D9488',
+  '#BE185D',
 ];
+
+export const CATEGORY_PALETTE_DARK = [
+  '#60A5FA',
+  '#34D399',
+  '#FBBF24',
+  '#C084FC',
+  '#F87171',
+  '#22D3EE',
+  '#FB923C',
+  '#818CF8',
+  '#2DD4BF',
+  '#F472B6',
+];
+
+export const CATEGORY_PALETTE = CATEGORY_PALETTE_LIGHT;
+
+export function getCategoryPalette(isDark: boolean): string[] {
+  return isDark ? CATEGORY_PALETTE_DARK : CATEGORY_PALETTE_LIGHT;
+}
 
 export function getSectionPalette(
   section: SectionKey,

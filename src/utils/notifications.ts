@@ -1,10 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import {
-  ReminderAlertMode,
-  ReminderItem,
-  formatRecurrenceLabel,
-} from '../types';
+import { ReminderAlertMode, ReminderItem } from '../types';
 import { formatTimeString } from './nepaliDate';
 import { computeNextOccurrenceDate, getNPTTargetDate } from './dateRecurrence';
 
@@ -19,18 +15,10 @@ function buildCleanNotificationContent(
   safeCount: number
 ) {
   const time12 = formatTimeString(reminder.timeString, '12h');
-  const recurText =
-    reminder.recurrence && reminder.recurrence !== 'none'
-      ? ` • ${formatRecurrenceLabel(reminder.recurrence)}`
-      : '';
-  const descPrefix = reminder.description?.trim()
-    ? `${reminder.description.trim()} • `
-    : '';
 
   return {
     title: reminder.title,
-    subtitle: 'VAULT',
-    body: `${descPrefix}${time12} NPT${recurText}`,
+    body: time12,
     data: {
       reminderId: reminder.id,
       priority: reminder.priority,
@@ -70,7 +58,6 @@ try {
       // Android NotificationChannel already handles sound & vibration cleanly
       // for each scheduled burst — do not double-vibrate via Vibration.vibrate().
       return {
-        shouldShowAlert: true,
         shouldPlaySound: alertMode !== 'vibrate',
         shouldSetBadge: true,
         shouldShowBanner: true,
@@ -107,7 +94,7 @@ export async function requestNotificationPermissions(
 
       await Promise.all([
         Notifications.setNotificationChannelAsync('vault-alarm-v4', {
-          name: 'VAULT Alarm Sound',
+          name: 'VAULT Sound Alerts',
           importance: Notifications.AndroidImportance.MAX,
           enableVibrate: false,
           lightColor: '#EA580C',
@@ -118,7 +105,7 @@ export async function requestNotificationPermissions(
           audioAttributes: alarmAudioAttributes,
         }),
         Notifications.setNotificationChannelAsync('vault-vibrate-v4', {
-          name: 'VAULT Vibrate',
+          name: 'VAULT Silent Reminders',
           importance: Notifications.AndroidImportance.HIGH,
           enableVibrate: true,
           vibrationPattern: SINGLE_BURST_VIBRATION,
@@ -129,7 +116,7 @@ export async function requestNotificationPermissions(
             Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
         Notifications.setNotificationChannelAsync('vault-alarm-vibrate-v4', {
-          name: 'VAULT Alarm & Vibrate',
+          name: 'VAULT Reminders',
           importance: Notifications.AndroidImportance.MAX,
           enableVibrate: true,
           vibrationPattern: SINGLE_BURST_VIBRATION,
@@ -190,6 +177,14 @@ export async function scheduleReminderNotification(
     if (reminder.notificationId) {
       await cancelReminderNotification(reminder.notificationId);
     }
+    // Cancel any deterministic burst slots for this reminder so duplicates can never stack
+    await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        Notifications.cancelScheduledNotificationAsync(
+          `vault-rem-${reminder.id}-${idx}`
+        ).catch(() => {})
+      )
+    );
 
     const triggerDate = computeNextOccurrenceDate(
       reminder.dateISO,
@@ -212,6 +207,7 @@ export async function scheduleReminderNotification(
     for (let i = 0; i < safeCount; i++) {
       const burstDate = new Date(triggerDate.getTime() + i * 5000);
       const id = await Notifications.scheduleNotificationAsync({
+        identifier: `vault-rem-${reminder.id}-${i}`,
         content,
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -253,6 +249,7 @@ export async function triggerImmediateReminderAlert(
 
     for (let i = 0; i < safeCount; i++) {
       await Notifications.scheduleNotificationAsync({
+        identifier: `vault-test-${reminder.id}-${i}`,
         content,
         trigger:
           Platform.OS === 'android'

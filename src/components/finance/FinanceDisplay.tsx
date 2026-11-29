@@ -14,10 +14,10 @@ import {
 } from 'lucide-react-native';
 import { getThemeColors } from '../../theme/colors';
 import { formatCurrencyParts } from '../../utils/currency';
+import type { SupportedCurrency } from '../../types';
 
 /**
- * 1. Monekin `CardWithHeader` (from `lib/core/presentation/widgets/card_with_header.dart`)
- * Radius 20, flat surfaceContainerLow with 1px subtle outlineVariant border.
+ * 1. `CardWithHeader` — Rounded 20px surface card with header, optional action pill, and footer.
  */
 interface CardWithHeaderProps {
   title: string;
@@ -125,12 +125,12 @@ export const CardWithHeader: React.FC<CardWithHeaderProps> = ({
 };
 
 /**
- * 2. Monekin `CurrencyDisplayer` (from `lib/core/presentation/widgets/number_ui_formatters/currency_displayer.dart`)
- * Displays currency symbol and decimal part in muted `textHint` style and integer in bold primary style.
+ * 2. `CurrencyDisplayer` — Displays currency symbol and decimal part in secondary style
+ * and integer part in bold tabular-nums primary style.
  */
 interface CurrencyDisplayerProps {
   amount: number;
-  currency: 'NPR' | 'USD' | 'INR';
+  currency: SupportedCurrency;
   isDark: boolean;
   privateMode?: boolean;
   size?: 'xl' | 'lg' | 'md' | 'sm';
@@ -217,9 +217,8 @@ export const CurrencyDisplayer: React.FC<CurrencyDisplayerProps> = ({
 };
 
 /**
- * 3. Monekin `TrendingValueChip` (from `lib/core/presentation/widgets/trending_value.dart`)
- * Displays directional arrow + percentage/delta inside a 9999px pill with 0.16 alpha fill.
- * Supports `inverse` (where an expense decrease is colored green!).
+ * 3. `TrendingValueChip` — Displays directional arrow + percentage/delta inside a pill
+ * with soft alpha fill. Supports `inverse` (where an expense decrease is colored green).
  */
 interface TrendingValueChipProps {
   percentage: number; // e.g., 12.5 for +12.5%
@@ -294,7 +293,7 @@ export const TrendingValueChip: React.FC<TrendingValueChipProps> = ({
 
 const styles = StyleSheet.create({
   cardContainer: {
-    borderRadius: 20, // Monekin cardWithHeaderRadius = 20.0
+    borderRadius: 20,
     borderWidth: 1,
     overflow: 'hidden',
     marginBottom: 16,
@@ -354,6 +353,7 @@ const styles = StyleSheet.create({
   currencyRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    fontVariant: ['tabular-nums'],
   },
   trendingWrap: {
     flexDirection: 'row',

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,16 +20,17 @@ import {
   ActivityStatus,
   COMMON_ACTIVITY_UNITS,
   activitySchema,
-} from '../types';
-import { useVaultStore } from '../store/useVaultStore';
-import { getSectionPalette, getThemeColors } from '../theme/colors';
-import { LAYOUT } from '../theme/layout';
+} from '../../types';
+import { useShallow } from 'zustand/react/shallow';
+import { useVaultStore } from '../../store/useVaultStore';
+import { getSectionPalette, getThemeColors } from '../../theme/colors';
+import { LAYOUT } from '../../theme/layout';
 import {
   adToBs,
   formatBSDateNepali,
   getNowInNPT,
-} from '../utils/nepaliDate';
-import { sanitizeDecimalInput } from '../utils/numberInput';
+} from '../../utils/nepaliDate';
+import { sanitizeDecimalInput } from '../../utils/numberInput';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 interface ActivityFormModalProps {
@@ -59,7 +59,14 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
   initialDateISO,
   onClose,
 }) => {
-  const { settings, addActivity, editActivity, isSubmitting } = useVaultStore();
+  const { settings, addActivity, editActivity, isSubmitting } = useVaultStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      addActivity: s.addActivity,
+      editActivity: s.editActivity,
+      isSubmitting: s.isSubmitting,
+    }))
+  );
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('tracker', isDark);
@@ -161,7 +168,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={[styles.overlay, { backgroundColor: theme.modalOverlay }]}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />

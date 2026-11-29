@@ -8,9 +8,9 @@ import {
   View,
 } from 'react-native';
 import { Check, Clock, Minus, Plus, X } from 'lucide-react-native';
-import { getThemeColors } from '../theme/colors';
-import { useVaultStore } from '../store/useVaultStore';
-import { formatTimeString, getNowInNPT } from '../utils/nepaliDate';
+import { getThemeColors } from '../../theme/colors';
+import { useVaultStore } from '../../store/useVaultStore';
+import { formatTimeString, getNowInNPT } from '../../utils/nepaliDate';
 
 interface TimePickerModalProps {
   visible: boolean;
@@ -38,7 +38,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
   onClose,
   accentColor = '#0F3375',
 }) => {
-  const { settings } = useVaultStore();
+  const settings = useVaultStore((s) => s.settings);
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
 

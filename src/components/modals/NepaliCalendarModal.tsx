@@ -31,9 +31,9 @@ import {
   formatBSDateNepali,
   getNowInNPT,
   toNepaliDigits,
-} from '../utils/nepaliDate';
-import { getThemeColors } from '../theme/colors';
-import { useVaultStore } from '../store/useVaultStore';
+} from '../../utils/nepaliDate';
+import { getThemeColors } from '../../theme/colors';
+import { useVaultStore } from '../../store/useVaultStore';
 
 interface NepaliCalendarModalProps {
   visible: boolean;
@@ -54,7 +54,7 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
   title = 'Select Date (मिति छान्नुहोस्)',
   markedDates,
 }) => {
-  const { settings } = useVaultStore();
+  const settings = useVaultStore((s) => s.settings);
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
 

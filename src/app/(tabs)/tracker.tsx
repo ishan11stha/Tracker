@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +13,7 @@ import {
   Calendar,
   CheckCircle2,
   Circle,
-  Edit3,
+  Flame,
   Plus,
   Trash2,
 } from 'lucide-react-native';
@@ -35,13 +34,18 @@ import {
   isActivityCompletedOnDate,
   isActivityScheduledOnDate,
 } from '../../types';
-import { ActivityFormModal } from '../../components/ActivityFormModal';
-import { NepaliCalendarModal } from '../../components/NepaliCalendarModal';
+import {
+  computeHabitStreak,
+  getRecentDatesISO,
+} from '../../utils/dateRecurrence';
+import { ActivityFormModal } from '../../components/modals/ActivityFormModal';
+import { NepaliCalendarModal } from '../../components/modals/NepaliCalendarModal';
 import {
   HeroCard,
   HeroPillTabs,
 } from '../../components/ui/HeroCard';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { UndoSnackbar } from '../../components/ui/UndoSnackbar';
 
 const TRACKER_VIEW_TABS = [
   { key: 'daily', label: 'Daily' },
@@ -53,12 +57,14 @@ export default function ActivityTrackerScreen() {
   const {
     settings,
     activities,
+    addActivity,
     toggleActivityStatus,
     removeActivity,
   } = useVaultStore(
     useShallow((s) => ({
       settings: s.settings,
       activities: s.activities,
+      addActivity: s.addActivity,
       toggleActivityStatus: s.toggleActivityStatus,
       removeActivity: s.removeActivity,
     }))
@@ -145,19 +151,31 @@ export default function ActivityTrackerScreen() {
     return map;
   }, [activities, palette.accent]);
 
+  const [deletedActUndo, setDeletedActUndo] = useState<ActivityRecord | null>(
+    null
+  );
+
   const handleDelete = (act: ActivityRecord) => {
-    Alert.alert(
-      'Delete Habit',
-      `Delete "${act.title}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => removeActivity(act.id),
-        },
-      ]
-    );
+    setDeletedActUndo(act);
+    void removeActivity(act.id);
+  };
+
+  const handleUndoDeleteAct = async () => {
+    const a = deletedActUndo;
+    if (!a) return;
+    setDeletedActUndo(null);
+    await addActivity({
+      title: a.title,
+      description: a.description,
+      category: a.category,
+      dateISO: a.dateISO,
+      timeString: a.timeString,
+      numericValue: a.numericValue,
+      unit: a.unit,
+      status: a.status,
+      repeat: a.repeat,
+      completedDates: a.completedDates,
+    });
   };
 
   return (
@@ -190,8 +208,10 @@ export default function ActivityTrackerScreen() {
             }}
             style={[styles.addBtn, { backgroundColor: palette.accent }]}
           >
-            <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.addBtnText}>Add</Text>
+            <Plus size={15} color={palette.onAccent} strokeWidth={2.5} />
+            <Text style={[styles.addBtnText, { color: palette.onAccent }]}>
+              Add
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -305,7 +325,7 @@ export default function ActivityTrackerScreen() {
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: active ? '#FFFFFF' : theme.textSecondary },
+                    { color: active ? palette.onAccent : theme.textSecondary },
                   ]}
                 >
                   {cat}
@@ -330,79 +350,157 @@ export default function ActivityTrackerScreen() {
             }}
           />
         ) : (
-          filteredActivities.map((act) => {
-            const isCompleted = isActivityCompletedOnDate(act, selectedDateISO);
-            const repeatTag =
-              act.repeat === 'everyday'
-                ? 'Everyday'
-                : act.repeat === 'weekdays'
-                  ? 'Sun–Fri'
-                  : null;
-            return (
-              <View
-                key={act.id}
-                style={[
-                  styles.activityCard,
-                  { backgroundColor: theme.card, borderColor: theme.border },
-                ]}
-              >
-                <TouchableOpacity
-                  onPress={() => toggleActivityStatus(act.id, selectedDateISO)}
-                  style={styles.checkBtn}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: isCompleted }}
+          (() => {
+            const last7Days = getRecentDatesISO(selectedDateISO, 7);
+            return filteredActivities.map((act) => {
+              const isCompleted = isActivityCompletedOnDate(
+                act,
+                selectedDateISO
+              );
+              const isRepeating = act.repeat === 'everyday' || act.repeat === 'weekdays';
+              const repeatTag =
+                act.repeat === 'everyday'
+                  ? 'Everyday'
+                  : act.repeat === 'weekdays'
+                    ? 'Sun–Fri'
+                    : null;
+              const streak = isRepeating
+                ? computeHabitStreak(act.completedDates, selectedDateISO)
+                : 0;
+              return (
+                <View
+                  key={act.id}
+                  style={[
+                    styles.activityCard,
+                    { backgroundColor: theme.card, borderColor: theme.border },
+                  ]}
                 >
-                  {isCompleted ? (
-                    <CheckCircle2 size={22} color={palette.accent} />
-                  ) : (
-                    <Circle size={22} color={theme.textMuted} />
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.75}
-                  onPress={() => {
-                    setEditingActivity(act);
-                    setFormVisible(true);
-                  }}
-                  style={{ flex: 1 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit ${act.title}`}
-                >
-                  <Text
-                    style={[
-                      styles.activityTitle,
-                      {
-                        color: theme.textPrimary,
-                        textDecorationLine: isCompleted
-                          ? 'line-through'
-                          : 'none',
-                      },
-                    ]}
-                    numberOfLines={1}
+                  <TouchableOpacity
+                    onPress={() => toggleActivityStatus(act.id, selectedDateISO)}
+                    style={styles.checkBtn}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isCompleted }}
                   >
-                    {act.title}
-                  </Text>
-                  <Text
-                    style={[styles.activityMeta, { color: theme.textMuted }]}
-                  >
-                    {act.category} • {act.numericValue} {act.unit}
-                    {repeatTag ? ` • ${repeatTag}` : ''}
-                  </Text>
-                </TouchableOpacity>
+                    {isCompleted ? (
+                      <CheckCircle2 size={22} color={palette.accent} />
+                    ) : (
+                      <Circle size={22} color={theme.textMuted} />
+                    )}
+                  </TouchableOpacity>
 
-                <TouchableOpacity
-                  onPress={() => handleDelete(act)}
-                  style={styles.iconBtn}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${act.title}`}
-                >
-                  <Trash2 size={15} color="#EF4444" />
-                </TouchableOpacity>
-              </View>
-            );
-          })
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      setEditingActivity(act);
+                      setFormVisible(true);
+                    }}
+                    style={{ flex: 1 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${act.title}`}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.activityTitle,
+                          {
+                            color: theme.textPrimary,
+                            flexShrink: 1,
+                            textDecorationLine: isCompleted
+                              ? 'line-through'
+                              : 'none',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {act.title}
+                      </Text>
+                      {streak > 0 && (
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 2,
+                            paddingHorizontal: 6,
+                            paddingVertical: 1.5,
+                            borderRadius: 999,
+                            backgroundColor: isDark
+                              ? 'rgba(251, 146, 60, 0.2)'
+                              : '#FFF7ED',
+                          }}
+                        >
+                          <Flame
+                            size={11}
+                            color={isDark ? '#FB923C' : '#EA580C'}
+                          />
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: '800',
+                              color: isDark ? '#FB923C' : '#EA580C',
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {streak}d
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text
+                      style={[styles.activityMeta, { color: theme.textMuted }]}
+                    >
+                      {act.category} • {act.numericValue} {act.unit}
+                      {repeatTag ? ` • ${repeatTag}` : ''}
+                    </Text>
+                    {isRepeating && (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          marginTop: 6,
+                        }}
+                      >
+                        {last7Days.map((dayISO) => {
+                          const doneDay = isActivityCompletedOnDate(act, dayISO);
+                          return (
+                            <View
+                              key={dayISO}
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 4,
+                                backgroundColor: doneDay
+                                  ? palette.accent
+                                  : isDark
+                                    ? '#26344E'
+                                    : '#E2E8F0',
+                              }}
+                            />
+                          );
+                        })}
+                      </View>
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => handleDelete(act)}
+                    style={styles.iconBtn}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${act.title}`}
+                  >
+                    <Trash2 size={15} color={theme.expense} />
+                  </TouchableOpacity>
+                </View>
+              );
+            });
+          })()
         )}
       </ScrollView>
 
@@ -424,6 +522,16 @@ export default function ActivityTrackerScreen() {
         accentColor={palette.accent}
         title="Select Date"
         markedDates={markedDates}
+      />
+
+      <UndoSnackbar
+        visible={Boolean(deletedActUndo)}
+        message={deletedActUndo ? `Deleted "${deletedActUndo.title}"` : ''}
+        isDark={isDark}
+        onUndo={() => {
+          void handleUndoDeleteAct();
+        }}
+        onDismiss={() => setDeletedActUndo(null)}
       />
     </SafeAreaView>
   );

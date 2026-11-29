@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   VaultBackupPayload,
+  dbDeleteAccount,
   dbDeleteActivity,
   dbDeleteItem,
   dbDeleteReminder,
@@ -14,6 +15,7 @@ import {
   dbGetAllTransactions,
   dbGetItemHistory,
   dbGetSettings,
+  dbInsertAccount,
   dbInsertActivity,
   dbInsertItem,
   dbInsertReminder,
@@ -22,6 +24,7 @@ import {
   dbResetAllUserData,
   dbRestoreBackup,
   dbSaveSettings,
+  dbUpdateAccount,
   dbUpdateActivity,
   dbUpdateItem,
   dbUpdateReminder,
@@ -38,6 +41,7 @@ import {
   ReminderItem,
   SavingsGoal,
   Transaction,
+  accountSchema,
   activitySchema,
   itemSchema,
   reminderSchema,
@@ -85,6 +89,16 @@ interface VaultState {
   hydrateFromDB: () => Promise<void>;
   clearError: () => void;
   updateSettings: (partial: Partial<AppSettings>) => Promise<boolean>;
+
+  // Accounts / Wallets
+  addAccount: (
+    data: Omit<Account, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<Account | null>;
+  updateAccount: (
+    id: string,
+    partial: Partial<Omit<Account, 'id' | 'createdAt' | 'updatedAt'>>
+  ) => Promise<void>;
+  removeAccount: (id: string) => Promise<void>;
 
   // Transactions
   addTransaction: (
@@ -311,7 +325,77 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     return true;
   },
 
-  // Transactions
+  // Accounts / Wallets
+  addAccount: async (data) => {
+    try {
+      const validated = accountSchema.parse(data);
+      const now = new Date().toISOString();
+      const account: Account = {
+        ...validated,
+        id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await dbInsertAccount(account);
+      set((state) => ({ accounts: [...state.accounts, account], error: null }));
+      return account;
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Failed to add wallet' });
+      return null;
+    }
+  },
+
+  updateAccount: async (id, partial) => {
+    try {
+      const existing = get().accounts.find((a) => a.id === id);
+      if (!existing) return;
+      const validated = accountSchema.parse({
+        name: partial.name ?? existing.name,
+        scope: partial.scope ?? existing.scope,
+        initialBalance: partial.initialBalance ?? existing.initialBalance,
+        paymentMethod: partial.paymentMethod ?? existing.paymentMethod,
+        color: partial.color ?? existing.color,
+      });
+      const updated: Account = {
+        ...existing,
+        ...validated,
+        updatedAt: new Date().toISOString(),
+      };
+      await dbUpdateAccount(updated);
+      set((state) => ({
+        accounts: state.accounts.map((a) => (a.id === id ? updated : a)),
+        error: null,
+      }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Failed to update wallet' });
+    }
+  },
+
+  removeAccount: async (id) => {
+    try {
+      const state = get();
+      const target = state.accounts.find((a) => a.id === id);
+      const remaining = state.accounts.filter((a) => a.id !== id);
+      const fallback =
+        remaining.find((a) => target && a.scope === target.scope) ||
+        remaining[0];
+      await dbDeleteAccount(id, fallback?.id);
+      set((s) => ({
+        accounts: s.accounts.filter((a) => a.id !== id),
+        transactions: fallback
+          ? s.transactions.map((t) =>
+              t.accountId === id
+                ? { ...t, accountId: fallback.id, accountScope: fallback.scope }
+                : t
+            )
+          : s.transactions,
+        error: null,
+      }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : 'Failed to delete wallet' });
+    }
+  },
+
   addTransaction: async (data) => {
     if (get().isSubmitting) return null;
     set({ isSubmitting: true, error: null });
@@ -898,12 +982,12 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         const timeString = parsed.timeString || '09:00';
         const created = await get().addReminder({
           title,
-          description: `Created via Quick Input: "${rawText}"`,
+          description: '',
           dateISO,
           timeString,
           priority: 'Medium',
           category: parsed.category || 'Bills & Finance',
-          recurrence: 'none',
+          recurrence: parsed.recurrence || 'none',
           alertMode: 'both',
         });
         if (!created) {

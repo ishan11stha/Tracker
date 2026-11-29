@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Edit3,
   History,
   MapPin,
   Package,
@@ -29,7 +28,7 @@ import { LAYOUT } from '../../theme/layout';
 import { formatCurrency } from '../../utils/currency';
 import { adToBs, formatBSDateNepali } from '../../utils/nepaliDate';
 import { ITEM_STATUSES, ItemStatus, PersonalItem } from '../../types';
-import { ItemFormModal } from '../../components/ItemFormModal';
+import { ItemFormModal } from '../../components/modals/ItemFormModal';
 import {
   CardWithHeader,
   CurrencyDisplayer,
@@ -37,17 +36,28 @@ import {
 import { CategoryDonutChart } from '../../components/finance/FinanceCharts';
 import { HeroCard } from '../../components/ui/HeroCard';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 
-const STATUS_BADGE_COLORS: Record<
-  ItemStatus,
-  { bg: string; text: string }
-> = {
-  Owned: { bg: 'rgba(55, 161, 59, 0.16)', text: '#37A13B' },
-  Borrowed: { bg: 'rgba(217, 119, 6, 0.16)', text: '#D97706' },
-  Lent: { bg: 'rgba(234, 88, 12, 0.16)', text: '#EA580C' },
-  Sold: { bg: 'rgba(29, 78, 216, 0.16)', text: '#1D4ED8' },
-  Returned: { bg: 'rgba(100, 116, 139, 0.16)', text: '#64748B' },
-};
+function getStatusBadgeColors(
+  isDark: boolean
+): Record<ItemStatus, { bg: string; text: string }> {
+  if (isDark) {
+    return {
+      Owned: { bg: 'rgba(52, 211, 153, 0.2)', text: '#34D399' },
+      Borrowed: { bg: 'rgba(251, 191, 36, 0.2)', text: '#FBBF24' },
+      Lent: { bg: 'rgba(251, 146, 60, 0.2)', text: '#FB923C' },
+      Sold: { bg: 'rgba(96, 165, 250, 0.22)', text: '#93C5FD' },
+      Returned: { bg: 'rgba(148, 163, 184, 0.22)', text: '#CBD5E1' },
+    };
+  }
+  return {
+    Owned: { bg: 'rgba(21, 128, 61, 0.14)', text: '#15803D' },
+    Borrowed: { bg: 'rgba(180, 83, 9, 0.14)', text: '#B45309' },
+    Lent: { bg: 'rgba(194, 65, 12, 0.14)', text: '#C2410C' },
+    Sold: { bg: 'rgba(29, 78, 216, 0.14)', text: '#1D4ED8' },
+    Returned: { bg: 'rgba(71, 85, 105, 0.14)', text: '#475569' },
+  };
+}
 
 export default function ItemTrackerScreen() {
   const { settings, items, itemHistory, removeItem } = useVaultStore(
@@ -65,6 +75,7 @@ export default function ItemTrackerScreen() {
 
   const [statusFilter, setStatusFilter] = useState<'All' | ItemStatus>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery, 120);
   const [formVisible, setFormVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<PersonalItem | null>(null);
   const [historyItem, setHistoryItem] = useState<PersonalItem | null>(null);
@@ -81,7 +92,7 @@ export default function ItemTrackerScreen() {
     return { totalItems, totalUnits, totalValue, lentCount, borrowedCount };
   }, [items]);
 
-  // Asset valuation distribution by category for Monekin Donut Chart
+  // Asset valuation distribution by category for Donut Chart
   const assetCategoryDistribution = useMemo(() => {
     const map: Record<string, number> = {};
     for (const i of items) {
@@ -98,8 +109,8 @@ export default function ItemTrackerScreen() {
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (statusFilter !== 'All' && item.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (debouncedSearch.trim()) {
+        const q = debouncedSearch.toLowerCase();
         return (
           item.name.toLowerCase().includes(q) ||
           item.category.toLowerCase().includes(q) ||
@@ -109,7 +120,7 @@ export default function ItemTrackerScreen() {
       }
       return true;
     });
-  }, [items, statusFilter, searchQuery]);
+  }, [items, statusFilter, debouncedSearch]);
 
   const selectedItemLogs = useMemo(() => {
     if (!historyItem) return [];
@@ -161,8 +172,10 @@ export default function ItemTrackerScreen() {
             }}
             style={[styles.addBtn, { backgroundColor: palette.accent }]}
           >
-            <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.addBtnText}>Add</Text>
+            <Plus size={15} color={palette.onAccent} strokeWidth={2.5} />
+            <Text style={[styles.addBtnText, { color: palette.onAccent }]}>
+              Add
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -284,7 +297,7 @@ export default function ItemTrackerScreen() {
           </View>
         </HeroCard>
 
-        {/* Monekin Asset Valuation Contribution Donut Card (Only shown when valued items exist) */}
+        {/* Asset Valuation Contribution Donut Card (Only shown when valued items exist) */}
         {assetCategoryDistribution.length > 0 && (
           <CardWithHeader
             title="Valuation by Category"
@@ -356,7 +369,7 @@ export default function ItemTrackerScreen() {
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: active ? '#FFFFFF' : theme.textPrimary },
+                    { color: active ? palette.onAccent : theme.textPrimary },
                   ]}
                 >
                   {st}
@@ -397,7 +410,7 @@ export default function ItemTrackerScreen() {
           })()
         ) : (
           filteredItems.map((item) => {
-            const badge = STATUS_BADGE_COLORS[item.status];
+            const badge = getStatusBadgeColors(isDark)[item.status];
             const bs = adToBs(item.purchaseDateISO);
             return (
               <View

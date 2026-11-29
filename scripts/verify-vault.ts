@@ -41,7 +41,13 @@ import {
   formatRecurrenceLabel,
 } from '../src/types/index.ts';
 import { escapeCSV } from '../src/utils/csv.ts';
-import { computeNextOccurrenceDate, getNPTTargetDate } from '../src/utils/dateRecurrence.ts';
+import {
+  compareRemindersByNextOccurrence,
+  computeHabitStreak,
+  computeNextOccurrenceDate,
+  getNPTTargetDate,
+  getRecentDatesISO,
+} from '../src/utils/dateRecurrence.ts';
 
 function assert(condition: boolean, message: string) {
   if (!condition) {
@@ -216,7 +222,7 @@ const int2 = sanitizeIntegerInput('15px', 1);
 assert(int2.text === '15' && int2.value === 15, `Expected 15, got ${int2.value}`);
 console.log('7. Numeric & Decimal Input Sanitizers: PASSED');
 
-// 8. Verify Monekin CurrencyDisplayer Split Parts, Private Mode Masking & FinanceHealthMeta
+// 8. Verify CurrencyDisplayer Split Parts, Private Mode Masking & FinanceHealthMeta
 const parts = formatCurrencyParts(107200.5, 'NPR', false, false);
 assert(
   parts.symbol === 'NPR' &&
@@ -228,7 +234,7 @@ const masked = formatCurrencyParts(107200.5, 'NPR', false, true);
 assert(masked.integerPart === '••••', 'Private mode masking failed');
 const healthExcel = getFinanceHealthMeta(85);
 assert(healthExcel.label === 'EXCELLENT' && healthExcel.color === '#37A13B', 'FinanceHealthMeta failed');
-console.log('8. Monekin CurrencyDisplayer, Private Mode & Financial Health Score Engine: PASSED');
+console.log('8. CurrencyDisplayer, Private Mode & Financial Health Score Engine: PASSED');
 
 // 9. Verify Intelligent Natural Language Quick Input Parser (Exact user requirements)
 // Test A: "get by mom 200, add to bank"
@@ -672,6 +678,35 @@ const invalidGoal = savingsGoalSchema.safeParse({
   color: '#10B981',
 });
 assert(!invalidGoal.success, 'Zero target or negative saved amount must fail savingsGoalSchema');
-console.log('16. Backup Payload & Savings Goal Schema Integrity: PASSED\n');
+console.log('16. Backup Payload & Savings Goal Schema Integrity: PASSED');
+
+// 17. Multi-Currency Global Formatting (International vs South Asian)
+assert(formatCurrency(1250000, 'USD') === '$1,250,000', 'USD international grouping');
+assert(formatCurrency(1250000, 'USD', true) === '$1.25M', 'USD compact M formatting');
+assert(formatCurrency(1250000, 'EUR') === '€1,250,000', 'EUR formatting');
+assert(formatCurrency(1250000, 'NPR', true) === 'NPR 12.50 L', 'NPR South Asian compact L formatting');
+assert(formatCurrency(1500, 'JPY') === '¥1,500', 'JPY whole-unit formatting');
+console.log('17. Global Multi-Currency Formatting Engine: PASSED');
+
+// 18. Next-Occurrence Chronological Reminder Sorting & Habit Streak Engine
+const refNow = getNPTTargetDate('2026-11-29', '10:30');
+const weeklyPastBase = { dateISO: '2026-11-22', timeString: '07:00', recurrence: 'weekly' as const };
+const todayAfternoon = { dateISO: '2026-11-29', timeString: '14:00', recurrence: 'none' as const };
+const tomorrowMorning = { dateISO: '2026-11-30', timeString: '08:00', recurrence: 'none' as const };
+const sortedRems = [weeklyPastBase, tomorrowMorning, todayAfternoon].sort((a, b) =>
+  compareRemindersByNextOccurrence(a, b, refNow)
+);
+assert(
+  sortedRems[0] === todayAfternoon &&
+    sortedRems[1] === tomorrowMorning &&
+    sortedRems[2] === weeklyPastBase,
+  'Next Alert must sort strictly by effective next occurrence Date then Time'
+);
+
+const streak = computeHabitStreak(['2026-11-27', '2026-11-28', '2026-11-29'], '2026-11-29');
+assert(streak === 3, `Expected 3-day streak, got ${streak}`);
+const recent7 = getRecentDatesISO('2026-11-29', 7);
+assert(recent7.length === 7 && recent7[0] === '2026-11-23' && recent7[6] === '2026-11-29', '7-day recent dates strip');
+console.log('18. Chronological Next-Occurrence Sorting & Habit Streak Engine: PASSED\n');
 
 console.log('✅ ALL VAULT CORE & ARCHITECTURAL CHECKS PASSED!');

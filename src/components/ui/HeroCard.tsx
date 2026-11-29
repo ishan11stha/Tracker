@@ -9,6 +9,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { LAYOUT } from '../../theme/layout';
 
 interface ScreenShellProps {
@@ -73,6 +74,25 @@ export function HeroCard({
         style,
       ]}
     >
+      <View pointerEvents="none" style={styles.sheenLayer}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <RadialGradient id="vaultHeroSheen" cx="88%" cy="8%" r="72%">
+              <Stop
+                offset="0%"
+                stopColor={isDark ? '#38BDF8' : '#6366F1'}
+                stopOpacity={isDark ? '0.14' : '0.07'}
+              />
+              <Stop
+                offset="100%"
+                stopColor={isDark ? '#151F32' : '#FFFFFF'}
+                stopOpacity="0"
+              />
+            </RadialGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#vaultHeroSheen)" />
+        </Svg>
+      </View>
       {children}
     </View>
   );
@@ -172,11 +192,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 16,
     marginBottom: LAYOUT.cardGap,
+    overflow: 'hidden',
     elevation: 4,
     shadowColor: '#020617',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.16,
     shadowRadius: 14,
+  },
+  sheenLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   pillBar: {
     flexDirection: 'row',

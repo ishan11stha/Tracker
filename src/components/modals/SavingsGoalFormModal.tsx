@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -28,12 +27,13 @@ import {
   SAVINGS_GOAL_PRESETS,
   SavingsGoal,
   SavingsGoalIcon,
-} from '../types';
-import { useVaultStore } from '../store/useVaultStore';
-import { getThemeColors } from '../theme/colors';
-import { LAYOUT } from '../theme/layout';
-import { adToBs, formatBSDateNepali, getNowInNPT } from '../utils/nepaliDate';
-import { sanitizeDecimalInput } from '../utils/numberInput';
+} from '../../types';
+import { useShallow } from 'zustand/react/shallow';
+import { useVaultStore } from '../../store/useVaultStore';
+import { getThemeColors } from '../../theme/colors';
+import { LAYOUT } from '../../theme/layout';
+import { adToBs, formatBSDateNepali, getNowInNPT } from '../../utils/nepaliDate';
+import { sanitizeDecimalInput } from '../../utils/numberInput';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 export function renderGoalIcon(
@@ -73,7 +73,14 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
   onClose,
 }) => {
   const { settings, addSavingsGoal, editSavingsGoal, isSubmitting } =
-    useVaultStore();
+    useVaultStore(
+      useShallow((s) => ({
+        settings: s.settings,
+        addSavingsGoal: s.addSavingsGoal,
+        editSavingsGoal: s.editSavingsGoal,
+        isSubmitting: s.isSubmitting,
+      }))
+    );
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
 
@@ -155,7 +162,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         style={[styles.overlay, { backgroundColor: theme.modalOverlay }]}
       >
         <Pressable style={styles.backdrop} onPress={onClose} />

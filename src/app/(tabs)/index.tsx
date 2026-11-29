@@ -16,6 +16,7 @@ import {
   Circle,
   Moon,
   Package,
+  Search,
   Settings,
   Sun,
   Target,
@@ -29,24 +30,32 @@ import {
   formatDisplayDate,
   formatTimeString,
 } from '../../utils/nepaliDate';
+import {
+  addDaysToISO,
+  compareRemindersByNextOccurrence,
+  getReminderNextScheduleInfo,
+} from '../../utils/dateRecurrence';
 import { formatCurrency } from '../../utils/currency';
 import { useCurrentNPT } from '../../hooks/useCurrentNPT';
 import { useNepalClock } from '../../hooks/useNepalClock';
-import { QuickActionMessageBox } from '../../components/QuickActionMessageBox';
-import { TransactionFormModal } from '../../components/TransactionFormModal';
-import { ItemFormModal } from '../../components/ItemFormModal';
-import { ActivityFormModal } from '../../components/ActivityFormModal';
-import { ReminderFormModal } from '../../components/ReminderFormModal';
-import { NepaliCalendarModal } from '../../components/NepaliCalendarModal';
+import { QuickActionMessageBox } from '../../components/home/QuickActionMessageBox';
+import { TransactionFormModal } from '../../components/modals/TransactionFormModal';
+import { ItemFormModal } from '../../components/modals/ItemFormModal';
+import { ActivityFormModal } from '../../components/modals/ActivityFormModal';
+import { ReminderFormModal } from '../../components/modals/ReminderFormModal';
+import { NepaliCalendarModal } from '../../components/modals/NepaliCalendarModal';
+import { GlobalSearchModal } from '../../components/modals/GlobalSearchModal';
 import { useShallow } from 'zustand/react/shallow';
 import { ScreenShell } from '../../components/ui/HeroCard';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { DailyPulseHero } from '../../components/home/DailyPulseHero';
+import { CategoryIconBadge } from '../../components/finance/CategoryIconBadge';
 import {
   TransactionType,
   isActivityCompletedOnDate,
   isActivityScheduledOnDate,
   isReminderCompletedOnDate,
+  isReminderScheduledOnDate,
 } from '../../types';
 
 /**
@@ -55,34 +64,45 @@ import {
 const LiveNepaliDatePill = React.memo(
   ({
     timeFormat,
+    preferredCalendar,
+    language,
     isDark,
     onPress,
   }: {
     timeFormat: '12h' | '24h';
+    preferredCalendar: 'BS' | 'AD';
+    language: 'ne' | 'en';
     isDark: boolean;
     onPress: (iso: string) => void;
   }) => {
     const theme = getThemeColors(isDark);
-    const clock = useNepalClock(timeFormat, true);
+    const clock = useNepalClock(timeFormat, true, preferredCalendar === 'AD');
+    const dateLabel =
+      preferredCalendar === 'BS'
+        ? clock.bsNepaliText
+        : formatDisplayDate(clock.isoDate, 'AD', language);
     return (
       <TouchableOpacity
         activeOpacity={0.78}
         onPress={() => onPress(clock.isoDate)}
         style={styles.dateStripTouch}
         accessibilityRole="button"
-        accessibilityLabel={`Open Nepali calendar. ${clock.bsNepaliText}. ${clock.liveTimeText}`}
+        accessibilityLabel={`Open calendar. ${dateLabel}. ${clock.liveTimeText}`}
       >
         <Calendar size={13} color={isDark ? '#38BDF8' : '#0F172A'} />
         <Text
           style={[styles.dateStripText, { color: theme.textSecondary }]}
           numberOfLines={1}
         >
-          {clock.bsNepaliText}
+          {dateLabel}
         </Text>
         <View style={styles.liveClockBadge}>
           <View style={styles.liveDot} />
           <Text
-            style={[styles.liveClockText, { color: theme.textPrimary }]}
+            style={[
+              styles.liveClockText,
+              { color: theme.textPrimary, fontVariant: ['tabular-nums'] },
+            ]}
             numberOfLines={1}
           >
             {clock.liveTimeText}
@@ -131,6 +151,37 @@ export default function DashboardScreen() {
 
   const nowNPT = useCurrentNPT();
   const todayISO = nowNPT.isoDate;
+  const tomorrowISO = useMemo(() => addDaysToISO(todayISO, 1), [todayISO]);
+  const nowAnchor = useMemo(
+    () => new Date(),
+    [nowNPT.isoDate, nowNPT.hours, nowNPT.minutes]
+  );
+
+  const formatReminderScheduleMeta = useCallback(
+    (effectiveDateISO: string, timeString: string, isOverdue: boolean) => {
+      const dateLabel =
+        effectiveDateISO === todayISO
+          ? 'Today'
+          : effectiveDateISO === tomorrowISO
+            ? 'Tomorrow'
+            : formatDisplayDate(
+                effectiveDateISO,
+                settings.preferredCalendar,
+                settings.language
+              );
+      const timeLabel = formatTimeString(timeString, settings.timeFormat);
+      return isOverdue
+        ? `${dateLabel} • ${timeLabel} • Overdue`
+        : `${dateLabel} • ${timeLabel}`;
+    },
+    [
+      todayISO,
+      tomorrowISO,
+      settings.preferredCalendar,
+      settings.language,
+      settings.timeFormat,
+    ]
+  );
 
   const greetingText = useMemo(() => {
     if (nowNPT.hours < 12) return 'Good morning';
@@ -171,19 +222,12 @@ export default function DashboardScreen() {
     () =>
       reminders
         .filter((r) => !isReminderCompletedOnDate(r, todayISO))
-        .sort((a, b) =>
-          `${a.dateISO}T${a.timeString}`.localeCompare(
-            `${b.dateISO}T${b.timeString}`
-          )
-        ),
-    [reminders, todayISO]
+        .sort((a, b) => compareRemindersByNextOccurrence(a, b, nowAnchor)),
+    [reminders, todayISO, nowAnchor]
   );
 
   const todayReminders = useMemo(
-    () =>
-      reminders.filter(
-        (r) => r.dateISO === todayISO || r.recurrence === 'daily'
-      ),
+    () => reminders.filter((r) => isReminderScheduledOnDate(r, todayISO)),
     [reminders, todayISO]
   );
 
@@ -210,11 +254,16 @@ export default function DashboardScreen() {
   const nextUp = useMemo(() => {
     const nextReminder = pendingReminders[0];
     if (nextReminder) {
+      const nextInfo = getReminderNextScheduleInfo(nextReminder, nowAnchor);
       return {
         kind: 'reminder' as const,
         tag: 'NEXT ALERT',
         title: nextReminder.title,
-        meta: `${formatTimeString(nextReminder.timeString, settings.timeFormat)} NPT`,
+        meta: formatReminderScheduleMeta(
+          nextInfo.effectiveDateISO,
+          nextReminder.timeString,
+          nextInfo.isOverdue
+        ),
         accent: '#FB923C',
         id: nextReminder.id,
       };
@@ -262,10 +311,11 @@ export default function DashboardScreen() {
     };
   }, [
     pendingReminders,
+    nowAnchor,
+    formatReminderScheduleMeta,
     todayHabits,
     todayISO,
     savingsGoals,
-    settings.timeFormat,
   ]);
 
   const handleNextUpPress = useCallback(() => {
@@ -292,7 +342,9 @@ export default function DashboardScreen() {
   const [activityModalVisible, setActivityModalVisible] = useState(false);
   const [reminderModalVisible, setReminderModalVisible] = useState(false);
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
+  const [searchModalVisible, setSearchModalVisible] = useState(false);
   const [inspectedDateISO, setInspectedDateISO] = useState(todayISO);
+  const showDockLabels = settings.showQuickDockLabels !== false;
 
   const openQuickTxn = useCallback((type: TransactionType) => {
     setTxnModalType(type);
@@ -339,7 +391,16 @@ export default function DashboardScreen() {
             onSelectDate={(iso) => setInspectedDateISO(iso)}
             onClose={() => setCalendarModalVisible(false)}
             accentColor={palette.accent}
-            title="Nepali Calendar (पात्रो)"
+            title={
+              settings.preferredCalendar === 'BS'
+                ? 'Nepali Calendar (पात्रो)'
+                : 'Calendar'
+            }
+          />
+          <GlobalSearchModal
+            visible={searchModalVisible}
+            isDark={isDark}
+            onClose={() => setSearchModalVisible(false)}
           />
         </>
       }
@@ -355,12 +416,26 @@ export default function DashboardScreen() {
             </Text>
             <LiveNepaliDatePill
               timeFormat={settings.timeFormat}
+              preferredCalendar={settings.preferredCalendar}
+              language={settings.language}
               isDark={isDark}
               onPress={handleOpenCalendar}
             />
           </View>
 
           <View style={styles.headerBtnsGroup}>
+            <TouchableOpacity
+              onPress={() => setSearchModalVisible(true)}
+              style={[
+                styles.circleIconBtn,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Search across VAULT"
+            >
+              <Search size={17} color={theme.textPrimary} />
+            </TouchableOpacity>
+
             <TouchableOpacity
               onPress={toggleTheme}
               style={[
@@ -410,7 +485,7 @@ export default function DashboardScreen() {
           onPressNetWorth={() => router.push('/(tabs)/items')}
         />
 
-        {/* 3. 5-ICON QUICK LAUNCH DOCK (Icons only) */}
+        {/* 3. 5-ACTION QUICK LAUNCH DOCK */}
         <View style={styles.quickDockRow}>
           <TouchableOpacity
             activeOpacity={0.78}
@@ -420,6 +495,7 @@ export default function DashboardScreen() {
             style={[
               styles.quickDockBtn,
               {
+                height: showDockLabels ? 54 : 44,
                 backgroundColor: isDark
                   ? 'rgba(16, 185, 129, 0.14)'
                   : '#ECFDF5',
@@ -427,10 +503,22 @@ export default function DashboardScreen() {
             ]}
           >
             <ArrowDownLeft
-              size={20}
+              size={19}
               color={isDark ? '#34D399' : '#059669'}
               strokeWidth={2.5}
             />
+            {showDockLabels && (
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: '700',
+                  marginTop: 3,
+                  color: isDark ? '#34D399' : '#065F46',
+                }}
+              >
+                Income
+              </Text>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -441,6 +529,7 @@ export default function DashboardScreen() {
             style={[
               styles.quickDockBtn,
               {
+                height: showDockLabels ? 54 : 44,
                 backgroundColor: isDark
                   ? 'rgba(239, 68, 68, 0.14)'
                   : '#FEF2F2',
@@ -448,10 +537,22 @@ export default function DashboardScreen() {
             ]}
           >
             <ArrowUpRight
-              size={20}
+              size={19}
               color={isDark ? '#F87171' : '#DC2626'}
               strokeWidth={2.5}
             />
+            {showDockLabels && (
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: '700',
+                  marginTop: 3,
+                  color: isDark ? '#F87171' : '#991B1B',
+                }}
+              >
+                Expense
+              </Text>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -462,6 +563,7 @@ export default function DashboardScreen() {
             style={[
               styles.quickDockBtn,
               {
+                height: showDockLabels ? 54 : 44,
                 backgroundColor: isDark
                   ? 'rgba(37, 99, 235, 0.14)'
                   : '#EFF6FF',
@@ -469,10 +571,22 @@ export default function DashboardScreen() {
             ]}
           >
             <Package
-              size={20}
+              size={19}
               color={isDark ? '#60A5FA' : '#2563EB'}
               strokeWidth={2.3}
             />
+            {showDockLabels && (
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: '700',
+                  marginTop: 3,
+                  color: isDark ? '#93C5FD' : '#1E40AF',
+                }}
+              >
+                Item
+              </Text>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -483,6 +597,7 @@ export default function DashboardScreen() {
             style={[
               styles.quickDockBtn,
               {
+                height: showDockLabels ? 54 : 44,
                 backgroundColor: isDark
                   ? 'rgba(124, 58, 237, 0.14)'
                   : '#F5F3FF',
@@ -490,10 +605,22 @@ export default function DashboardScreen() {
             ]}
           >
             <Activity
-              size={20}
+              size={19}
               color={isDark ? '#A78BFA' : '#7C3AED'}
               strokeWidth={2.3}
             />
+            {showDockLabels && (
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: '700',
+                  marginTop: 3,
+                  color: isDark ? '#C4B5FD' : '#5B21B6',
+                }}
+              >
+                Habit
+              </Text>
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -504,6 +631,7 @@ export default function DashboardScreen() {
             style={[
               styles.quickDockBtn,
               {
+                height: showDockLabels ? 54 : 44,
                 backgroundColor: isDark
                   ? 'rgba(234, 88, 12, 0.14)'
                   : '#FFF7ED',
@@ -511,10 +639,22 @@ export default function DashboardScreen() {
             ]}
           >
             <Bell
-              size={20}
+              size={19}
               color={isDark ? '#FB923C' : '#EA580C'}
               strokeWidth={2.3}
             />
+            {showDockLabels && (
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: '700',
+                  marginTop: 3,
+                  color: isDark ? '#FDBA74' : '#9A3412',
+                }}
+              >
+                Alert
+              </Text>
+            )}
           </TouchableOpacity>
         </View>
 
@@ -699,22 +839,12 @@ export default function DashboardScreen() {
                       },
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.txnIconWrap,
-                        {
-                          backgroundColor: isIncome
-                            ? theme.incomeBg
-                            : theme.expenseBg,
-                        },
-                      ]}
-                    >
-                      {isIncome ? (
-                        <ArrowDownLeft size={16} color={theme.income} />
-                      ) : (
-                        <ArrowUpRight size={16} color={theme.expense} />
-                      )}
-                    </View>
+                    <CategoryIconBadge
+                      category={t.category}
+                      type={t.type}
+                      isDark={isDark}
+                      size="sm"
+                    />
 
                     <View style={{ flex: 1 }}>
                       <Text
@@ -766,40 +896,46 @@ export default function DashboardScreen() {
             />
           ) : (
             <>
-              {pendingReminders.slice(0, 3).map((rem, idx) => (
-                <TouchableOpacity
-                  key={rem.id}
-                  onPress={() => toggleReminderCompleted(rem.id, todayISO)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{
-                    checked: isReminderCompletedOnDate(rem, todayISO),
-                  }}
-                  style={[
-                    styles.listItemRow,
-                    (idx < Math.min(3, pendingReminders.length) - 1 ||
-                      todayHabits.length > 0) && {
-                      borderBottomWidth: 1,
-                      borderBottomColor: theme.divider,
-                    },
-                  ]}
-                >
-                  <Circle size={20} color="#EA580C" />
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[styles.itemTitle, { color: theme.textPrimary }]}
-                      numberOfLines={1}
-                    >
-                      {rem.title}
-                    </Text>
-                    <Text
-                      style={[styles.itemSubtitle, { color: theme.textMuted }]}
-                    >
-                      {formatTimeString(rem.timeString, settings.timeFormat)}{' '}
-                      NPT
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
+              {pendingReminders.slice(0, 3).map((rem, idx) => {
+                const remInfo = getReminderNextScheduleInfo(rem, nowAnchor);
+                return (
+                  <TouchableOpacity
+                    key={rem.id}
+                    onPress={() => toggleReminderCompleted(rem.id, todayISO)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{
+                      checked: isReminderCompletedOnDate(rem, todayISO),
+                    }}
+                    style={[
+                      styles.listItemRow,
+                      (idx < Math.min(3, pendingReminders.length) - 1 ||
+                        todayHabits.length > 0) && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: theme.divider,
+                      },
+                    ]}
+                  >
+                    <Circle size={20} color="#EA580C" />
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.itemTitle, { color: theme.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {rem.title}
+                      </Text>
+                      <Text
+                        style={[styles.itemSubtitle, { color: theme.textMuted }]}
+                      >
+                        {formatReminderScheduleMeta(
+                          remInfo.effectiveDateISO,
+                          rem.timeString,
+                          remInfo.isOverdue
+                        )}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
 
               {todayHabits.slice(0, 3).map((act, idx) => {
                 const isDone = isActivityCompletedOnDate(act, todayISO);

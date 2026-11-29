@@ -29,6 +29,7 @@ export function EmptyState({
 }: EmptyStateProps) {
   const theme = getThemeColors(isDark);
   const btnBg = isDark ? accentColor : '#0F172A';
+  const btnText = isDark ? '#0B0F19' : '#FFFFFF';
 
   return (
     <View
@@ -65,8 +66,8 @@ export function EmptyState({
           onPress={onAction}
           style={[styles.ctaBtn, { backgroundColor: btnBg }]}
         >
-          <Plus size={14} color="#FFFFFF" strokeWidth={2.6} />
-          <Text style={styles.ctaText}>{actionLabel}</Text>
+          <Plus size={14} color={btnText} strokeWidth={2.6} />
+          <Text style={[styles.ctaText, { color: btnText }]}>{actionLabel}</Text>
         </TouchableOpacity>
       ) : null}
     </View>

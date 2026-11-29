@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { CATEGORY_PALETTE, getThemeColors } from '../../theme/colors';
+import { getCategoryPalette, getThemeColors } from '../../theme/colors';
 import {
   formatCurrency,
   getFinanceHealthMeta,
 } from '../../utils/currency';
+import type { SupportedCurrency } from '../../types';
 
 export { getFinanceHealthMeta };
 
@@ -16,10 +17,12 @@ export interface CategoryDistributionItem {
 
 interface CategoryDonutChartProps {
   items: CategoryDistributionItem[];
-  currency: 'NPR' | 'USD' | 'INR';
+  currency: SupportedCurrency;
   isDark: boolean;
   privateMode?: boolean;
   emptyText?: string;
+  selectedCategory?: string;
+  onSelectCategory?: (category: string) => void;
 }
 
 export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
@@ -28,8 +31,11 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
   isDark,
   privateMode = false,
   emptyText = 'No category movements in this period.',
+  selectedCategory,
+  onSelectCategory,
 }) => {
   const theme = getThemeColors(isDark);
+  const categoryPalette = getCategoryPalette(isDark);
   const total = useMemo(
     () => items.reduce((acc, i) => acc + i.amount, 0),
     [items]
@@ -70,7 +76,7 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
             const dash = Math.max(pct * circumference - 3, 2);
             const rotation = accumulatedAngle;
             accumulatedAngle += pct * 360;
-            const color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
+            const color = categoryPalette[idx % categoryPalette.length];
 
             return (
               <Circle
@@ -102,9 +108,29 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
       <View style={styles.legendList}>
         {topItems.map((item, idx) => {
           const pct = Math.round((item.amount / total) * 100);
-          const color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
+          const color = categoryPalette[idx % categoryPalette.length];
+          const isSelected = selectedCategory === item.category;
+          const RowWrapper = onSelectCategory ? TouchableOpacity : View;
           return (
-            <View key={item.category} style={styles.legendRow}>
+            <RowWrapper
+              key={item.category}
+              activeOpacity={0.72}
+              onPress={
+                onSelectCategory
+                  ? () => onSelectCategory(item.category)
+                  : undefined
+              }
+              style={[
+                styles.legendRow,
+                isSelected && {
+                  backgroundColor: `${color}${isDark ? '24' : '16'}`,
+                  borderRadius: 8,
+                  paddingHorizontal: 6,
+                  paddingVertical: 3,
+                  marginHorizontal: -6,
+                },
+              ]}
+            >
               <View style={[styles.legendDot, { backgroundColor: color }]} />
               <Text
                 style={[styles.legendName, { color: theme.textPrimary }]}
@@ -115,7 +141,7 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
               <View
                 style={[
                   styles.pctPill,
-                  { backgroundColor: `${color}1F` },
+                  { backgroundColor: `${color}${isDark ? '2E' : '1A'}` },
                 ]}
               >
                 <Text style={[styles.pctPillText, { color }]}>{pct}%</Text>
@@ -125,7 +151,7 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
               >
                 {formatCurrency(item.amount, currency, true, privateMode)}
               </Text>
-            </View>
+            </RowWrapper>
           );
         })}
       </View>
@@ -136,7 +162,7 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
 export interface ScopeDistributionChartProps {
   personalAmount: number;
   familyAmount: number;
-  currency: 'NPR' | 'USD' | 'INR';
+  currency: SupportedCurrency;
   isDark: boolean;
   privateMode?: boolean;
 }
@@ -168,7 +194,7 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
             styles.scopeBarSegment,
             {
               flex: Math.max(personalPct, 5),
-              backgroundColor: '#2563EB',
+              backgroundColor: isDark ? '#60A5FA' : '#2563EB',
               borderTopLeftRadius: 10,
               borderBottomLeftRadius: 10,
               borderTopRightRadius: familyPct === 0 ? 10 : 2,
@@ -182,7 +208,7 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
             styles.scopeBarSegment,
             {
               flex: Math.max(familyPct, 5),
-              backgroundColor: '#7C3AED',
+              backgroundColor: isDark ? '#C084FC' : '#7C3AED',
               borderTopRightRadius: 10,
               borderBottomRightRadius: 10,
               borderTopLeftRadius: personalPct === 0 ? 10 : 2,
@@ -194,23 +220,32 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
 
       <View style={styles.scopeDistLegend}>
         <View style={styles.scopeLegendItem}>
-          <View style={[styles.scopeColorDot, { backgroundColor: '#2563EB' }]} />
+          <View
+            style={[
+              styles.scopeColorDot,
+              { backgroundColor: isDark ? '#60A5FA' : '#2563EB' },
+            ]}
+          />
           <Text style={[styles.scopeLegendTitle, { color: theme.textPrimary }]}>
             Personal:{' '}
-            <Text style={{ color: isDark ? '#60A5FA' : '#2563EB' }}>
+            <Text style={{ color: isDark ? '#93C5FD' : '#1D4ED8' }}>
               {formatCurrency(personalAmount, currency, true, privateMode)}
             </Text>
           </Text>
           <View
             style={[
               styles.pctPill,
-              { backgroundColor: isDark ? '#1E3A8A' : '#DBEAFE' },
+              {
+                backgroundColor: isDark
+                  ? 'rgba(96, 165, 250, 0.22)'
+                  : '#DBEAFE',
+              },
             ]}
           >
             <Text
               style={[
                 styles.pctPillText,
-                { color: isDark ? '#60A5FA' : '#2563EB' },
+                { color: isDark ? '#93C5FD' : '#1D4ED8' },
               ]}
             >
               {personalPct}%
@@ -219,23 +254,32 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
         </View>
 
         <View style={styles.scopeLegendItem}>
-          <View style={[styles.scopeColorDot, { backgroundColor: '#7C3AED' }]} />
+          <View
+            style={[
+              styles.scopeColorDot,
+              { backgroundColor: isDark ? '#C084FC' : '#7C3AED' },
+            ]}
+          />
           <Text style={[styles.scopeLegendTitle, { color: theme.textPrimary }]}>
             Family:{' '}
-            <Text style={{ color: isDark ? '#A78BFA' : '#7C3AED' }}>
+            <Text style={{ color: isDark ? '#D8B4FE' : '#6D28D9' }}>
               {formatCurrency(familyAmount, currency, true, privateMode)}
             </Text>
           </Text>
           <View
             style={[
               styles.pctPill,
-              { backgroundColor: isDark ? '#4C1D95' : '#EDE9FE' },
+              {
+                backgroundColor: isDark
+                  ? 'rgba(192, 132, 252, 0.22)'
+                  : '#EDE9FE',
+              },
             ]}
           >
             <Text
               style={[
                 styles.pctPillText,
-                { color: isDark ? '#A78BFA' : '#7C3AED' },
+                { color: isDark ? '#D8B4FE' : '#6D28D9' },
               ]}
             >
               {familyPct}%
@@ -247,7 +291,132 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
   );
 };
 
+export interface MonthlyTrendPoint {
+  label: string;
+  income: number;
+  expense: number;
+}
+
+export const MonthlyTrendBarChart: React.FC<{
+  data: MonthlyTrendPoint[];
+  isDark: boolean;
+}> = ({ data, isDark }) => {
+  const theme = getThemeColors(isDark);
+  const maxVal = useMemo(() => {
+    let m = 0;
+    for (const d of data) {
+      if (d.income > m) m = d.income;
+      if (d.expense > m) m = d.expense;
+    }
+    return m || 1;
+  }, [data]);
+
+  const incomeColor = isDark ? '#34D399' : '#059669';
+  const expenseColor = isDark ? '#F87171' : '#DC2626';
+  const trackBg = isDark ? '#21262D' : '#F1F5F9';
+
+  return (
+    <View>
+      <View style={styles.trendBarsRow}>
+        {data.map((pt) => {
+          const incPct = Math.max(pt.income > 0 ? 8 : 0, Math.round((pt.income / maxVal) * 100));
+          const expPct = Math.max(pt.expense > 0 ? 8 : 0, Math.round((pt.expense / maxVal) * 100));
+          return (
+            <View key={pt.label} style={styles.trendCol}>
+              <View style={styles.trendPairWrap}>
+                <View style={[styles.trendTrack, { backgroundColor: trackBg }]}>
+                  <View
+                    style={[
+                      styles.trendFill,
+                      { height: `${incPct}%`, backgroundColor: incomeColor },
+                    ]}
+                  />
+                </View>
+                <View style={[styles.trendTrack, { backgroundColor: trackBg }]}>
+                  <View
+                    style={[
+                      styles.trendFill,
+                      { height: `${expPct}%`, backgroundColor: expenseColor },
+                    ]}
+                  />
+                </View>
+              </View>
+              <Text style={[styles.trendLabel, { color: theme.textMuted }]}>
+                {pt.label}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+
+      <View style={styles.trendLegendRow}>
+        <View style={styles.trendLegendItem}>
+          <View style={[styles.scopeColorDot, { backgroundColor: incomeColor }]} />
+          <Text style={[styles.trendLegendText, { color: theme.textSecondary }]}>
+            Income
+          </Text>
+        </View>
+        <View style={styles.trendLegendItem}>
+          <View style={[styles.scopeColorDot, { backgroundColor: expenseColor }]} />
+          <Text style={[styles.trendLegendText, { color: theme.textSecondary }]}>
+            Expense
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+};
+
 const styles = StyleSheet.create({
+  trendBarsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    height: 92,
+    gap: 8,
+    paddingTop: 6,
+  },
+  trendCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  trendPairWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 3,
+    height: 70,
+  },
+  trendTrack: {
+    width: 10,
+    height: '100%',
+    borderRadius: 5,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  trendFill: {
+    width: '100%',
+    borderRadius: 5,
+  },
+  trendLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  trendLegendRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
+    marginTop: 10,
+  },
+  trendLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  trendLegendText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
   scopeDistContainer: {
     paddingVertical: 4,
   },

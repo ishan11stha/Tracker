@@ -312,6 +312,36 @@ export function isReminderCompletedOnDate(
     : false;
 }
 
+const REMINDER_WEEKDAY_NAMES: WeekdayRecurrenceKey[] = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+];
+
+/**
+ * Returns whether a reminder applies on a given YYYY-MM-DD date.
+ */
+export function isReminderScheduledOnDate(
+  reminder: ReminderItem,
+  dateISO: string
+): boolean {
+  const rec = (reminder.recurrence || 'none').trim().toLowerCase();
+  if (rec === 'none') return reminder.dateISO === dateISO;
+  if (rec === 'daily') return true;
+  const [y, m, d] = dateISO.split('-').map(Number);
+  if (!y || !m || !d) return reminder.dateISO === dateISO;
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  if (rec === 'weekdays') return dow >= 0 && dow <= 5;
+  const parts = rec.split(',').map((p) => p.trim());
+  const dayName = REMINDER_WEEKDAY_NAMES[dow];
+  if (parts.includes(dayName)) return true;
+  return reminder.dateISO === dateISO;
+}
+
 export const reminderSchema = z.object({
   title: z.string().trim().min(1, 'Reminder title is required').max(100),
   description: z.string().max(500),
@@ -390,10 +420,20 @@ export const savingsGoalSchema = z.object({
   color: z.string().min(4).max(20),
 });
 
+export type SupportedCurrency =
+  | 'USD'
+  | 'EUR'
+  | 'GBP'
+  | 'INR'
+  | 'NPR'
+  | 'AUD'
+  | 'CAD'
+  | 'JPY';
+
 export interface AppSettings {
   userName: string;
   userTitle: string;
-  currency: 'NPR' | 'USD' | 'INR';
+  currency: SupportedCurrency;
   language: 'ne' | 'en';
   preferredCalendar: 'BS' | 'AD';
   timeFormat: '12h' | '24h';
@@ -402,13 +442,18 @@ export interface AppSettings {
   theme: 'light' | 'dark';
   privateMode?: boolean;
   lastBackupAt?: string;
+  hasCompletedOnboarding?: boolean;
+  appLockEnabled?: boolean;
+  appLockPin?: string;
+  categoryBudgets?: Record<string, number>;
+  showQuickDockLabels?: boolean;
 }
 
 export const appSettingsSchema = z.object({
   // A profile name is optional: backups must remain restorable before setup.
   userName: z.string().trim().max(100),
   userTitle: z.string().trim().max(100),
-  currency: z.enum(['NPR', 'USD', 'INR']),
+  currency: z.enum(['USD', 'EUR', 'GBP', 'INR', 'NPR', 'AUD', 'CAD', 'JPY']),
   language: z.enum(['ne', 'en']),
   preferredCalendar: z.enum(['BS', 'AD']),
   timeFormat: z.enum(['12h', '24h']),
@@ -417,6 +462,14 @@ export const appSettingsSchema = z.object({
   theme: z.enum(['light', 'dark']),
   privateMode: z.boolean().optional(),
   lastBackupAt: z.string().optional(),
+  hasCompletedOnboarding: z.boolean().optional(),
+  appLockEnabled: z.boolean().optional(),
+  appLockPin: z
+    .string()
+    .regex(/^(\d{4})?$/, 'PIN must be 4 digits')
+    .optional(),
+  categoryBudgets: z.record(z.string(), z.number().nonnegative()).optional(),
+  showQuickDockLabels: z.boolean().optional(),
 });
 
 export const vaultBackupSchema = z.object({
@@ -518,6 +571,7 @@ export interface ParsedQuickInput {
   timeString?: string;
   // For reminder ("remind me tomorrow 5pm to pay wifi")
   dateISO?: string;
+  recurrence?: ReminderRecurrence;
   // Metadata & Feedback
   confidence: number;
   humanSummary: string;
