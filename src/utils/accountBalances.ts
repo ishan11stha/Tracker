@@ -47,7 +47,19 @@ export function calculateAccountBalances(
       }
     }
 
-    if (targetAccId && statsMap.has(targetAccId)) {
+    if (t.toAccountId && t.toAccountId !== targetAccId) {
+      // Wallet-to-wallet transfer: deduct from source wallet, credit destination wallet
+      if (targetAccId && statsMap.has(targetAccId)) {
+        const src = statsMap.get(targetAccId)!;
+        src.count += 1;
+        src.expense += amt;
+      }
+      if (statsMap.has(t.toAccountId)) {
+        const dst = statsMap.get(t.toAccountId)!;
+        dst.count += 1;
+        dst.income += amt;
+      }
+    } else if (targetAccId && statsMap.has(targetAccId)) {
       const stats = statsMap.get(targetAccId)!;
       stats.count += 1;
       if (t.type === 'income') {

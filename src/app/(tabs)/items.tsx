@@ -26,7 +26,7 @@ import { useVaultStore } from '../../store/useVaultStore';
 import { getSectionPalette, getThemeColors } from '../../theme/colors';
 import { LAYOUT } from '../../theme/layout';
 import { formatCurrency } from '../../utils/currency';
-import { adToBs, formatBSDateNepali } from '../../utils/nepaliDate';
+import { adToBs, formatADDateFull, formatBSDateNepali } from '../../utils/nepaliDate';
 import { ITEM_STATUSES, ItemStatus, PersonalItem } from '../../types';
 import { ItemFormModal } from '../../components/modals/ItemFormModal';
 import {
@@ -43,19 +43,19 @@ function getStatusBadgeColors(
 ): Record<ItemStatus, { bg: string; text: string }> {
   if (isDark) {
     return {
-      Owned: { bg: 'rgba(52, 211, 153, 0.2)', text: '#34D399' },
-      Borrowed: { bg: 'rgba(251, 191, 36, 0.2)', text: '#FBBF24' },
-      Lent: { bg: 'rgba(251, 146, 60, 0.2)', text: '#FB923C' },
-      Sold: { bg: 'rgba(96, 165, 250, 0.22)', text: '#93C5FD' },
-      Returned: { bg: 'rgba(148, 163, 184, 0.22)', text: '#CBD5E1' },
+      Owned: { bg: 'rgba(201, 227, 210, 0.14)', text: '#4CC38A' },
+      Borrowed: { bg: 'rgba(216, 183, 126, 0.14)', text: '#C4A46E' },
+      Lent: { bg: 'rgba(224, 163, 154, 0.14)', text: '#C9A084' },
+      Sold: { bg: 'rgba(195, 216, 233, 0.14)', text: '#5EA8D6' },
+      Returned: { bg: 'rgba(154, 158, 149, 0.16)', text: '#C9CEC4' },
     };
   }
   return {
-    Owned: { bg: 'rgba(21, 128, 61, 0.14)', text: '#15803D' },
-    Borrowed: { bg: 'rgba(180, 83, 9, 0.14)', text: '#B45309' },
-    Lent: { bg: 'rgba(194, 65, 12, 0.14)', text: '#C2410C' },
-    Sold: { bg: 'rgba(29, 78, 216, 0.14)', text: '#1D4ED8' },
-    Returned: { bg: 'rgba(71, 85, 105, 0.14)', text: '#475569' },
+    Owned: { bg: 'rgba(74, 112, 91, 0.10)', text: '#4A705B' },
+    Borrowed: { bg: 'rgba(124, 95, 58, 0.10)', text: '#7C5F3A' },
+    Lent: { bg: 'rgba(124, 82, 61, 0.10)', text: '#7C523D' },
+    Sold: { bg: 'rgba(79, 100, 120, 0.10)', text: '#1C5D7A' },
+    Returned: { bg: 'rgba(109, 112, 105, 0.10)', text: '#555950' },
   };
 }
 
@@ -155,11 +155,11 @@ export default function ItemTrackerScreen() {
         {/* Header */}
         <View style={styles.headerRow}>
           <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={[styles.screenTitle, { color: theme.textPrimary }]}>
+            <Text style={[styles.screenTitle, { color: palette.accentText }]}>
               Items
             </Text>
             <Text
-              style={[styles.screenSubtitle, { color: theme.textMuted }]}
+              style={[styles.screenSubtitle, { color: theme.textSecondary }]}
               numberOfLines={1}
             >
               Personal assets & lending
@@ -172,7 +172,7 @@ export default function ItemTrackerScreen() {
             }}
             style={[styles.addBtn, { backgroundColor: palette.accent }]}
           >
-            <Plus size={15} color={palette.onAccent} strokeWidth={2.5} />
+            <Plus size={15} color={palette.onAccent} strokeWidth={1.8} />
             <Text style={[styles.addBtnText, { color: palette.onAccent }]}>
               Add
             </Text>
@@ -186,7 +186,7 @@ export default function ItemTrackerScreen() {
               <Text
                 style={[
                   styles.summaryLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.65)' : '#64748B' },
+                  { color: theme.textMuted },
                 ]}
               >
                 ASSET VALUATION
@@ -197,16 +197,16 @@ export default function ItemTrackerScreen() {
                 isDark={isDark}
                 privateMode={privateMode}
                 size="xl"
-                color={isDark ? '#FFFFFF' : '#0F172A'}
+                color={theme.textPrimary}
               />
             </View>
             <View
               style={[
                 styles.iconBadge,
-                !isDark && { backgroundColor: '#EFF6FF' },
+                { backgroundColor: theme.surfaceContainerHigh, borderColor: theme.border },
               ]}
             >
-              <Package size={20} color={isDark ? '#60A5FA' : '#2563EB'} />
+              <Package size={20} color={theme.textSecondary} />
             </View>
           </View>
 
@@ -215,16 +215,16 @@ export default function ItemTrackerScreen() {
               style={[
                 styles.metricBox,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.metricNum,
-                  { color: isDark ? '#60A5FA' : '#2563EB' },
+                  { color: theme.textPrimary },
                 ]}
               >
                 {stats.totalUnits}
@@ -232,7 +232,7 @@ export default function ItemTrackerScreen() {
               <Text
                 style={[
                   styles.metricText,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 Units
@@ -243,16 +243,16 @@ export default function ItemTrackerScreen() {
               style={[
                 styles.metricBox,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.metricNum,
-                  { color: isDark ? '#FB923C' : '#EA580C' },
+                  { color: theme.textPrimary },
                 ]}
               >
                 {stats.lentCount}
@@ -260,7 +260,7 @@ export default function ItemTrackerScreen() {
               <Text
                 style={[
                   styles.metricText,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 Lent
@@ -271,16 +271,16 @@ export default function ItemTrackerScreen() {
               style={[
                 styles.metricBox,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.metricNum,
-                  { color: isDark ? '#FBBF24' : '#D97706' },
+                  { color: theme.textPrimary },
                 ]}
               >
                 {stats.borrowedCount}
@@ -288,7 +288,7 @@ export default function ItemTrackerScreen() {
               <Text
                 style={[
                   styles.metricText,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 Borrowed
@@ -525,7 +525,9 @@ export default function ItemTrackerScreen() {
                     <Text
                       style={[styles.itemDate, { color: theme.textMuted }]}
                     >
-                      {formatBSDateNepali(bs, false)} ({item.purchaseDateISO})
+                      {settings.preferredCalendar === 'BS'
+                        ? `${formatBSDateNepali(bs, false)} (${item.purchaseDateISO})`
+                        : formatADDateFull(item.purchaseDateISO)}
                     </Text>
                   </View>
 
@@ -539,11 +541,11 @@ export default function ItemTrackerScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`View history for ${item.name}`}
                     >
-                      <History size={13} color={palette.accent} />
+                      <History size={13} color={palette.accentText} />
                       <Text
                         style={[
                           styles.actionPillText,
-                          { color: palette.accent },
+                          { color: palette.accentText },
                         ]}
                       >
                         History
@@ -560,7 +562,7 @@ export default function ItemTrackerScreen() {
                       accessibilityLabel={`Delete ${item.name}`}
                       hitSlop={10}
                     >
-                      <Trash2 size={15} color="#EF4444" />
+                      <Trash2 size={15} color={theme.expense} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -571,14 +573,16 @@ export default function ItemTrackerScreen() {
       </ScrollView>
 
       {/* Add / Edit Item Modal */}
-      <ItemFormModal
-        visible={formVisible}
-        editingItem={editingItem}
-        onClose={() => {
-          setFormVisible(false);
-          setEditingItem(null);
-        }}
-      />
+      {formVisible && (
+        <ItemFormModal
+          visible={formVisible}
+          editingItem={editingItem}
+          onClose={() => {
+            setFormVisible(false);
+            setEditingItem(null);
+          }}
+        />
+      )}
 
       {/* Item History Modal */}
       <Modal
@@ -667,7 +671,9 @@ export default function ItemTrackerScreen() {
                         <Text
                           style={[styles.logTime, { color: theme.textMuted }]}
                         >
-                          {formatBSDateNepali(bs, false)} ({datePart})
+                          {settings.preferredCalendar === 'BS'
+                            ? `${formatBSDateNepali(bs, false)} (${datePart})`
+                            : formatADDateFull(datePart)}
                         </Text>
                       </View>
                     </View>
@@ -701,12 +707,13 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   screenTitle: {
-    fontSize: 21,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   screenSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
     marginTop: 2,
   },
   addBtn: {
@@ -715,16 +722,16 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 999,
+    borderRadius: 10,
   },
   addBtnText: {
     color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   summaryCard: {
-    borderRadius: 22,
-    padding: 16,
+    borderRadius: 18,
+    padding: 15,
     borderWidth: 1,
     marginBottom: 12,
     elevation: 4,
@@ -741,7 +748,7 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: 0.9,
     marginBottom: 6,
     color: 'rgba(248, 250, 252, 0.65)',
@@ -749,8 +756,8 @@ const styles = StyleSheet.create({
   iconBadge: {
     width: 42,
     height: 42,
-    borderRadius: 14,
-    backgroundColor: 'rgba(96, 165, 250, 0.16)',
+    borderRadius: 11,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -767,7 +774,7 @@ const styles = StyleSheet.create({
   },
   metricNum: {
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: '700',
   },
   metricText: {
     fontSize: 11,
@@ -797,7 +804,7 @@ const styles = StyleSheet.create({
   filterChip: {
     paddingHorizontal: 14,
     paddingVertical: 7,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
   filterChipText: {
@@ -805,14 +812,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   emptyCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 24,
     borderWidth: 1,
     alignItems: 'center',
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
     marginBottom: 4,
   },
   emptySub: {
@@ -820,7 +827,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   itemCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 15,
     borderWidth: 1,
     marginBottom: 12,
@@ -855,11 +862,11 @@ const styles = StyleSheet.create({
   statusBadge: {
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: 999,
+    borderRadius: 10,
   },
   statusBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   itemCategory: {
     fontSize: 12,
@@ -889,7 +896,7 @@ const styles = StyleSheet.create({
   },
   itemPrice: {
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   itemDate: {
     fontSize: 11,
@@ -906,7 +913,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: 10,
   },
   actionPillText: {
     fontSize: 11,
@@ -928,7 +935,7 @@ const styles = StyleSheet.create({
   historyCard: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 18,
     borderWidth: 1,
   },
@@ -940,7 +947,7 @@ const styles = StyleSheet.create({
   },
   historyTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   historySubtitle: {
     fontSize: 12,
@@ -960,7 +967,7 @@ const styles = StyleSheet.create({
   },
   logAction: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   logNote: {
     fontSize: 12,

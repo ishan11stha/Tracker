@@ -19,6 +19,7 @@ import {
   Users,
   Utensils,
   Wallet,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { TransactionType } from '../../types';
 
@@ -29,145 +30,47 @@ interface CategoryIconBadgeProps {
   size?: 'sm' | 'md';
 }
 
-function resolveCategoryVisual(
-  category: string,
-  type: TransactionType,
-  isDark: boolean
-) {
+/* One quiet mineral palette instead of a different neon hue per category. */
+const GLYPH_LIGHT = ['#B8432E', '#1B6B4A', '#1C5D7A', '#8E520E', '#BD342D', '#3A726A'];
+const GLYPH_DARK = ['#E87E6B', '#4CC38A', '#5EA8D6', '#E5A94E', '#EB6F6A', '#B7DDD5'];
+
+const RULES: { match: string[]; Icon: LucideIcon }[] = [
+  { match: ['food', 'dining', 'coffee'], Icon: Utensils },
+  { match: ['grocer'], Icon: ShoppingCart },
+  { match: ['transport', 'fuel', 'travel'], Icon: Car },
+  { match: ['rent', 'utilit', 'rental'], Icon: Home },
+  { match: ['shop'], Icon: ShoppingBag },
+  { match: ['health', 'medical'], Icon: HeartPulse },
+  { match: ['edu'], Icon: GraduationCap },
+  { match: ['entertain'], Icon: Clapperboard },
+  { match: ['family', 'bill'], Icon: Users },
+  { match: ['salary'], Icon: Wallet },
+  { match: ['freelance'], Icon: Laptop },
+  { match: ['business'], Icon: Building2 },
+  { match: ['invest'], Icon: TrendingUp },
+  { match: ['remit'], Icon: Send },
+  { match: ['gift'], Icon: Gift },
+  { match: ['work'], Icon: Briefcase },
+];
+
+function resolveCategoryVisual(category: string, type: TransactionType) {
   const key = (category || '').toLowerCase();
-
-  if (key.includes('food') || key.includes('dining') || key.includes('coffee')) {
-    return {
-      Icon: Utensils,
-      color: isDark ? '#FB923C' : '#EA580C',
-      bg: isDark ? 'rgba(251, 146, 60, 0.18)' : '#FFF7ED',
-    };
+  const rule = RULES.find((entry) => entry.match.some((token) => key.includes(token)));
+  if (rule) {
+    return { Icon: rule.Icon, colorIndex: rule.match.join('').length % 6 };
   }
-  if (key.includes('grocer')) {
-    return {
-      Icon: ShoppingCart,
-      color: isDark ? '#34D399' : '#059669',
-      bg: isDark ? 'rgba(52, 211, 153, 0.18)' : '#ECFDF5',
-    };
-  }
-  if (key.includes('transport') || key.includes('fuel') || key.includes('travel')) {
-    return {
-      Icon: Car,
-      color: isDark ? '#60A5FA' : '#2563EB',
-      bg: isDark ? 'rgba(96, 165, 250, 0.18)' : '#EFF6FF',
-    };
-  }
-  if (key.includes('rent') || key.includes('utilit') || key.includes('rental')) {
-    return {
-      Icon: Home,
-      color: isDark ? '#C084FC' : '#7C3AED',
-      bg: isDark ? 'rgba(192, 132, 252, 0.18)' : '#F5F3FF',
-    };
-  }
-  if (key.includes('shop')) {
-    return {
-      Icon: ShoppingBag,
-      color: isDark ? '#F472B6' : '#DB2777',
-      bg: isDark ? 'rgba(244, 114, 182, 0.18)' : '#FDF2F8',
-    };
-  }
-  if (key.includes('health') || key.includes('medical')) {
-    return {
-      Icon: HeartPulse,
-      color: isDark ? '#F87171' : '#DC2626',
-      bg: isDark ? 'rgba(248, 113, 113, 0.18)' : '#FEF2F2',
-    };
-  }
-  if (key.includes('edu')) {
-    return {
-      Icon: GraduationCap,
-      color: isDark ? '#818CF8' : '#4F46E5',
-      bg: isDark ? 'rgba(129, 140, 248, 0.18)' : '#EEF2FF',
-    };
-  }
-  if (key.includes('entertain')) {
-    return {
-      Icon: Clapperboard,
-      color: isDark ? '#FBBF24' : '#D97706',
-      bg: isDark ? 'rgba(251, 191, 36, 0.18)' : '#FFFBEB',
-    };
-  }
-  if (key.includes('family') || key.includes('bill')) {
-    return {
-      Icon: Users,
-      color: isDark ? '#22D3EE' : '#0891B2',
-      bg: isDark ? 'rgba(34, 211, 238, 0.18)' : '#ECFEFF',
-    };
-  }
-  if (key.includes('salary')) {
-    return {
-      Icon: Wallet,
-      color: isDark ? '#4ADE80' : '#15803D',
-      bg: isDark ? 'rgba(74, 222, 128, 0.18)' : '#ECFDF5',
-    };
-  }
-  if (key.includes('freelance')) {
-    return {
-      Icon: Laptop,
-      color: isDark ? '#38BDF8' : '#0284C7',
-      bg: isDark ? 'rgba(56, 189, 248, 0.18)' : '#F0F9FF',
-    };
-  }
-  if (key.includes('business')) {
-    return {
-      Icon: Building2,
-      color: isDark ? '#A78BFA' : '#6D28D9',
-      bg: isDark ? 'rgba(167, 139, 250, 0.18)' : '#F5F3FF',
-    };
-  }
-  if (key.includes('invest')) {
-    return {
-      Icon: TrendingUp,
-      color: isDark ? '#34D399' : '#059669',
-      bg: isDark ? 'rgba(52, 211, 153, 0.18)' : '#ECFDF5',
-    };
-  }
-  if (key.includes('remit')) {
-    return {
-      Icon: Send,
-      color: isDark ? '#60A5FA' : '#1D4ED8',
-      bg: isDark ? 'rgba(96, 165, 250, 0.18)' : '#EFF6FF',
-    };
-  }
-  if (key.includes('gift')) {
-    return {
-      Icon: Gift,
-      color: isDark ? '#F472B6' : '#BE185D',
-      bg: isDark ? 'rgba(244, 114, 182, 0.18)' : '#FDF2F8',
-    };
-  }
-  if (key.includes('work')) {
-    return {
-      Icon: Briefcase,
-      color: isDark ? '#818CF8' : '#4338CA',
-      bg: isDark ? 'rgba(129, 140, 248, 0.18)' : '#EEF2FF',
-    };
-  }
-
   return type === 'income'
-    ? {
-        Icon: ArrowDownLeft,
-        color: isDark ? '#4ADE80' : '#15803D',
-        bg: isDark ? 'rgba(74, 222, 128, 0.18)' : 'rgba(21, 128, 61, 0.14)',
-      }
-    : {
-        Icon: ArrowUpRight,
-        color: isDark ? '#F87171' : '#DC2626',
-        bg: isDark ? 'rgba(248, 113, 113, 0.18)' : 'rgba(220, 38, 38, 0.14)',
-      };
+    ? { Icon: ArrowDownLeft, colorIndex: 1 }
+    : { Icon: ArrowUpRight, colorIndex: 4 };
 }
 
 export const CategoryIconBadge = React.memo(
   ({ category, type, isDark, size = 'md' }: CategoryIconBadgeProps) => {
-    const { Icon, color, bg } = resolveCategoryVisual(category, type, isDark);
+    const { Icon, colorIndex } = resolveCategoryVisual(category, type);
     const boxSize = size === 'sm' ? 36 : 38;
-    const iconSize = size === 'sm' ? 16 : 18;
-    const radius = size === 'sm' ? 11 : 12;
+    const iconSize = size === 'sm' ? 16 : 17;
+    const radius = size === 'sm' ? 10 : 11;
+    const glyphPalette = isDark ? GLYPH_DARK : GLYPH_LIGHT;
 
     return (
       <View
@@ -177,11 +80,16 @@ export const CategoryIconBadge = React.memo(
             width: boxSize,
             height: boxSize,
             borderRadius: radius,
-            backgroundColor: bg,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F1EEE6',
+            borderColor: isDark ? '#2A2E37' : '#E4E0D5',
           },
         ]}
       >
-        <Icon size={iconSize} color={color} strokeWidth={2.2} />
+        <Icon
+          size={iconSize}
+          color={glyphPalette[colorIndex]}
+          strokeWidth={1.7}
+        />
       </View>
     );
   }
@@ -192,5 +100,6 @@ const styles = StyleSheet.create({
   badge: {
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
   },
 });

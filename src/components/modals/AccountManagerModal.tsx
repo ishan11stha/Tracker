@@ -16,9 +16,9 @@ import { getThemeColors } from '../../theme/colors';
 import {
   Account,
   AccountScope,
-  PAYMENT_METHODS,
   PaymentMethod,
   SupportedCurrency,
+  getOrderedPaymentMethods,
 } from '../../types';
 import { formatCurrency } from '../../utils/currency';
 import { sanitizeDecimalInput } from '../../utils/numberInput';
@@ -43,8 +43,8 @@ export function AccountManagerModal({
   const removeAccount = useVaultStore((s) => s.removeAccount);
 
   const theme = getThemeColors(isDark);
-  const accent = isDark ? '#34D399' : '#059669';
-  const onAccent = isDark ? '#0B0F19' : '#FFFFFF';
+  const accent = isDark ? '#4CC38A' : '#1B6B4A';
+  const onAccent = isDark ? '#0E0F12' : '#FFFFFF';
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -88,7 +88,7 @@ export function AccountManagerModal({
         scope,
         initialBalance,
         paymentMethod: method,
-        color: scope === 'Personal' ? '#2563EB' : '#7C3AED',
+        color: scope === 'Personal' ? '#1C5D7A' : '#8E520E',
       });
     }
     resetForm();
@@ -178,8 +178,8 @@ export function AccountManagerModal({
                       {
                         backgroundColor: isEditing
                           ? isDark
-                            ? 'rgba(52, 211, 153, 0.14)'
-                            : '#ECFDF5'
+                            ? 'rgba(201, 227, 210, 0.14)'
+                            : '#EDF2EE'
                           : theme.inputBg,
                         borderColor: isEditing ? accent : theme.border,
                       },
@@ -196,11 +196,11 @@ export function AccountManagerModal({
                             color:
                               acc.scope === 'Family'
                                 ? isDark
-                                  ? '#D8B4FE'
-                                  : '#6D28D9'
+                                  ? '#E5A94E'
+                                  : '#8E520E'
                                 : isDark
-                                  ? '#93C5FD'
-                                  : '#1D4ED8',
+                                  ? '#C3D2DF'
+                                  : '#40597A',
                           }}
                         >
                           ({acc.scope})
@@ -260,7 +260,7 @@ export function AccountManagerModal({
                     <Text
                       style={{
                         fontSize: 12.5,
-                        fontWeight: '800',
+                        fontWeight: '600',
                         color: active ? onAccent : theme.textPrimary,
                       }}
                     >
@@ -294,7 +294,7 @@ export function AccountManagerModal({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 6, marginBottom: 14 }}
             >
-              {PAYMENT_METHODS.map((pm) => {
+              {getOrderedPaymentMethods(currency).map((pm) => {
                 const active = method === pm;
                 return (
                   <TouchableOpacity
@@ -311,7 +311,7 @@ export function AccountManagerModal({
                     <Text
                       style={{
                         fontSize: 11.5,
-                        fontWeight: '800',
+                        fontWeight: '600',
                         color: active ? onAccent : theme.textSecondary,
                       }}
                     >
@@ -348,7 +348,7 @@ export function AccountManagerModal({
               >
                 <Plus size={15} color={onAccent} strokeWidth={2.6} />
                 <Text
-                  style={{ fontSize: 14, fontWeight: '900', color: onAccent }}
+                  style={{ fontSize: 14, fontWeight: '700', color: onAccent }}
                 >
                   {editingId ? 'Update Wallet' : 'Add Wallet'}
                 </Text>
@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  title: { fontSize: 17, fontWeight: '800' },
+  title: { fontSize: 17, fontWeight: '600' },
   accRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -388,8 +388,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
   },
-  accName: { fontSize: 13.5, fontWeight: '800' },
-  sectionLabel: { fontSize: 12, fontWeight: '800', marginBottom: 8 },
+  accName: { fontSize: 13.5, fontWeight: '600' },
+  sectionLabel: { fontSize: 12, fontWeight: '600', marginBottom: 8 },
   input: {
     borderWidth: 1,
     borderRadius: 13,
@@ -410,7 +410,7 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
   cancelBtn: {

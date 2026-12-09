@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -17,6 +18,8 @@ import {
   Bell,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Repeat,
   Vibrate,
@@ -42,10 +45,12 @@ import { getSectionPalette, getThemeColors } from '../../theme/colors';
 import { LAYOUT } from '../../theme/layout';
 import {
   adToBs,
+  formatADDateFull,
   formatBSDateNepali,
   formatTimeString,
   getNowInNPT,
 } from '../../utils/nepaliDate';
+import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 import { TimePickerModal } from './TimePickerModal';
 
@@ -82,20 +87,25 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
   initialDateISO,
   onClose,
 }) => {
-  const { settings, addReminder, editReminder, isSubmitting } = useVaultStore(
-    useShallow((s) => ({
-      settings: s.settings,
-      addReminder: s.addReminder,
-      editReminder: s.editReminder,
-      isSubmitting: s.isSubmitting,
-    }))
-  );
+  const { settings, updateSettings, addReminder, editReminder, isSubmitting } =
+    useVaultStore(
+      useShallow((s) => ({
+        settings: s.settings,
+        updateSettings: s.updateSettings,
+        addReminder: s.addReminder,
+        editReminder: s.editReminder,
+        isSubmitting: s.isSubmitting,
+      }))
+    );
+  const reminderCategories =
+    settings.customCategories?.reminder ?? REMINDER_CATEGORIES;
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('reminders', isDark);
 
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   const npt = getNowInNPT();
 
@@ -141,6 +151,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
           recurrence: editingReminder.recurrence,
           alertMode: editingReminder.alertMode || 'both',
         });
+        setShowMoreOptions(Boolean(editingReminder.description?.trim()));
       } else {
         reset({
           title: '',
@@ -152,18 +163,23 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
           recurrence: 'none',
           alertMode: 'both',
         });
+        setShowMoreOptions(false);
       }
     }
   }, [visible, editingReminder, initialDateISO, reset]);
 
   const onSubmit = async (values: ReminderFormValues) => {
     try {
-      if (editingReminder) {
-        await editReminder(editingReminder.id, values);
-      } else {
-        await addReminder(values);
-      }
+      const saved = editingReminder
+        ? await editReminder(editingReminder.id, values)
+        : await addReminder(values);
       onClose();
+      if (settings.notificationsEnabled && saved && !saved.notificationId) {
+        Alert.alert(
+          'Reminder saved without an alert',
+          'Android did not accept a future alarm for this reminder. Check notification permission and allow “Alarms & reminders” in system settings, then edit and save it again.'
+        );
+      }
     } catch {
       // handled in store
     }
@@ -199,7 +215,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
               borderRadius: 2,
               alignSelf: 'center',
               marginBottom: 10,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#CBD5E1',
+              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#D7D8D0',
             }}
           />
           <View style={styles.headerRow}>
@@ -244,14 +260,14 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.title ? '#DC2626' : theme.border,
+                        borderColor: errors.title ? '#BD342D' : theme.border,
                       },
                     ]}
                   />
                 )}
               />
               {errors.title && (
-                <Text style={styles.errorText}>{errors.title.message}</Text>
+                <Text style={[styles.errorText, { color: theme.expense }]}>{errors.title.message}</Text>
               )}
             </View>
 
@@ -281,7 +297,11 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                         ]}
                         numberOfLines={1}
                       >
-                        {formatBSDateNepali(bsDate, false)}
+                        {settings.preferredCalendar === 'BS'
+                          ? formatBSDateNepali(bsDate, false)
+                          : formatADDateFull(
+                              currentDateISO || getNowInNPT().isoDate
+                            )}
                       </Text>
                       <Text
                         style={[
@@ -298,7 +318,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
 
               <View style={{ flex: 1 }}>
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  Time (NPT) *
+                  {settings.preferredCalendar === 'BS' ? 'Time (NPT) *' : 'Time *'}
                 </Text>
                 <TouchableOpacity
                   onPress={() => setShowTimePicker(true)}
@@ -338,6 +358,13 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
               <View style={styles.priorityRow}>
                 {REMINDER_PRIORITIES.map((p) => {
                   const selected = currentPriority === p.label;
+                  const priorityColor = isDark
+                    ? p.label === 'High'
+                      ? '#EB6F6A'
+                      : p.label === 'Medium'
+                        ? '#D8B77E'
+                        : '#5EA8D6'
+                    : p.color;
                   return (
                     <TouchableOpacity
                       key={p.label}
@@ -345,15 +372,17 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                       style={[
                         styles.priorityBtn,
                         {
-                          backgroundColor: selected ? p.color : theme.inputBg,
-                          borderColor: selected ? p.color : theme.border,
+                          backgroundColor: selected
+                            ? priorityColor
+                            : theme.inputBg,
+                          borderColor: selected ? priorityColor : theme.border,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.priorityBtnText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
+                          { color: selected ? palette.onAccent : theme.textPrimary },
                         ]}
                       >
                         {p.label}
@@ -380,7 +409,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
               <View style={styles.priorityRow}>
                 {REMINDER_ALERT_MODES.map((mode) => {
                   const selected = currentAlertMode === mode.key;
-                  const iconColor = selected ? '#FFFFFF' : palette.accent;
+                  const iconColor = selected ? palette.onAccent : palette.accent;
                   return (
                     <TouchableOpacity
                       key={mode.key}
@@ -488,8 +517,8 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                   <Text
                     style={{
                       fontSize: 11.5,
-                      fontWeight: '800',
-                      color: palette.accent,
+                      fontWeight: '600',
+                      color: palette.accentText,
                     }}
                   >
                     {isEveryDaySelected ? 'Clear' : 'Every Day'}
@@ -536,7 +565,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                       <Text
                         style={[
                           styles.chipText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
+                          { color: selected ? palette.onAccent : theme.textPrimary },
                         ]}
                       >
                         {day.label}
@@ -547,43 +576,61 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
               </View>
             </View>
 
-            {/* Category */}
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Category *
-              </Text>
-              <View style={styles.chipsWrap}>
-                {REMINDER_CATEGORIES.map((cat) => {
-                  const selected = currentCategory === cat;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() => setValue('category', cat)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected
-                            ? palette.accent
-                            : theme.inputBg,
-                          borderColor: selected ? palette.accent : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
-                        ]}
-                      >
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            {/* Category with + Custom & Edit mode */}
+            <CategorySelector
+              presets={reminderCategories}
+              defaultPresets={REMINDER_CATEGORIES}
+              value={currentCategory}
+              onChange={(cat) => setValue('category', cat, { shouldValidate: true })}
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customCategories: {
+                    ...(settings.customCategories || {}),
+                    reminder: nextList,
+                  },
+                })
+              }
+              activeColor={palette.accent}
+              onActiveColor={palette.onAccent}
+              theme={theme}
+              error={errors.category?.message}
+            />
 
-            {/* Description */}
+            {/* Collapsible Notes */}
+            <TouchableOpacity
+              onPress={() => setShowMoreOptions((v) => !v)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                marginBottom: showMoreOptions ? 12 : 4,
+                borderRadius: 12,
+                borderWidth: 1,
+                backgroundColor: theme.inputBg,
+                borderColor: theme.border,
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showMoreOptions }}
+            >
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                  color: theme.textSecondary,
+                }}
+              >
+                Notes (Optional)
+              </Text>
+              {showMoreOptions ? (
+                <ChevronUp size={16} color={theme.textSecondary} />
+              ) : (
+                <ChevronDown size={16} color={theme.textSecondary} />
+              )}
+            </TouchableOpacity>
+
+            {showMoreOptions && (
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
                 Description & Notes
@@ -611,6 +658,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                 )}
               />
             </View>
+            )}
 
             <TouchableOpacity
               disabled={isSubmitting}
@@ -625,8 +673,8 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                 },
               ]}
             >
-              <Check size={18} color="#FFFFFF" />
-              <Text style={styles.submitBtnText}>
+              <Check size={18} color={palette.onAccent} />
+              <Text style={[styles.submitBtnText, { color: palette.onAccent }]}>
                 {editingReminder ? 'Update Reminder' : 'Schedule Reminder'}
               </Text>
             </TouchableOpacity>
@@ -692,7 +740,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   closeBtn: {
     padding: 4,
@@ -783,7 +831,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   errorText: {
-    color: '#DC2626',
+    color: '#BD342D',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',
@@ -800,6 +848,6 @@ const styles = StyleSheet.create({
   submitBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

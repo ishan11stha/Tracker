@@ -37,6 +37,7 @@ const time24Schema = z
   .refine(isValidTime24, 'Invalid time (00:00–23:59)');
 
 export type TransactionType = 'income' | 'expense';
+export type TransactionRecurrence = 'none' | 'weekly' | 'monthly';
 
 export type AccountScope = 'Personal' | 'Family';
 
@@ -51,14 +52,7 @@ export interface Account {
   updatedAt: string;
 }
 
-export type PaymentMethod =
-  | 'Cash'
-  | 'eSewa'
-  | 'Khalti'
-  | 'Bank Transfer'
-  | 'Card'
-  | 'ConnectIPS'
-  | 'Other';
+export type PaymentMethod = string;
 
 export interface Transaction {
   id: string;
@@ -69,25 +63,30 @@ export interface Transaction {
   dateISO: string; // YYYY-MM-DD in Gregorian (AD)
   paymentMethod: PaymentMethod;
   accountId?: string;
+  /** When set, moves `amount` from `accountId` to `toAccountId` without affecting income/expense totals. */
+  toAccountId?: string;
   accountScope?: AccountScope;
+  recurrence?: TransactionRecurrence;
   description: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export function isTransferTransaction(
+  txn: Pick<Transaction, 'toAccountId'>
+): boolean {
+  return Boolean(txn.toAccountId && txn.toAccountId.trim().length > 0);
 }
 
 export const accountSchema = z.object({
   name: z.string().trim().min(1, 'Account name is required').max(50),
   scope: z.enum(['Personal', 'Family']),
   initialBalance: z.number().min(0, 'Balance cannot be negative'),
-  paymentMethod: z.enum([
-    'Cash',
-    'eSewa',
-    'Khalti',
-    'Bank Transfer',
-    'Card',
-    'ConnectIPS',
-    'Other',
-  ]),
+  paymentMethod: z
+    .string()
+    .trim()
+    .min(1, 'Payment method is required')
+    .max(40),
   color: z.string().optional(),
 });
 
@@ -104,21 +103,19 @@ export const transactionSchema = z.object({
     .max(1000000000, 'Amount exceeds maximum limit'),
   category: z.string().trim().min(1, 'Category is required'),
   dateISO: isoDateSchema,
-  paymentMethod: z.enum([
-    'Cash',
-    'eSewa',
-    'Khalti',
-    'Bank Transfer',
-    'Card',
-    'ConnectIPS',
-    'Other',
-  ]),
+  paymentMethod: z
+    .string()
+    .trim()
+    .min(1, 'Payment method is required')
+    .max(40),
   accountId: z.string().optional(),
+  toAccountId: z.string().optional(),
   accountScope: z.enum(['Personal', 'Family']).optional(),
+  recurrence: z.enum(['none', 'weekly', 'monthly']).optional().default('none'),
   description: z.string().max(500, 'Notes cannot exceed 500 characters'),
 });
 
-export type ItemStatus = 'Owned' | 'Borrowed' | 'Lent' | 'Sold' | 'Returned';
+export type ItemStatus = string;
 
 export interface PersonalItem {
   id: string;
@@ -158,7 +155,7 @@ export const itemSchema = z.object({
     .min(1, 'Quantity must be at least 1'),
   imageUri: z.string(),
   location: z.string().trim().min(1, 'Location is required').max(100),
-  status: z.enum(['Owned', 'Borrowed', 'Lent', 'Sold', 'Returned']),
+  status: z.string().trim().min(1, 'Item status is required').max(32),
 });
 
 export type ActivityStatus = 'completed' | 'pending';
@@ -208,6 +205,8 @@ export function isActivityScheduledOnDate(
   act: Pick<ActivityRecord, 'repeat' | 'dateISO'>,
   dateISO: string
 ): boolean {
+  // A future-started series must not appear on today's schedule.
+  if (act.dateISO > dateISO) return false;
   if (act.repeat === 'everyday') return true;
   if (act.repeat === 'weekdays') {
     const [y, m, d] = dateISO.split('-').map(Number);
@@ -288,6 +287,9 @@ export interface ReminderItem {
   alertMode?: ReminderAlertMode;
   isCompleted: boolean;
   completedDates?: string[]; // ISO dates completed for repeating reminders
+  isCancelled?: boolean;
+  cancelReason?: string;
+  cancelledDates?: Record<string, string>; // { YYYY-MM-DD: reason } for repeating reminders
   notificationId?: string;
   createdAt: string;
   updatedAt: string;
@@ -312,6 +314,30 @@ export function isReminderCompletedOnDate(
     : false;
 }
 
+export function getReminderCancelReasonOnDate(
+  reminder: Pick<
+    ReminderItem,
+    'recurrence' | 'isCancelled' | 'cancelReason' | 'cancelledDates'
+  >,
+  dateISO: string
+): string | null {
+  if (!reminder.recurrence || reminder.recurrence === 'none') {
+    return reminder.isCancelled ? reminder.cancelReason || 'Cancelled' : null;
+  }
+  const reason = reminder.cancelledDates?.[dateISO];
+  return reason ? reason : null;
+}
+
+export function isReminderCancelledOnDate(
+  reminder: Pick<
+    ReminderItem,
+    'recurrence' | 'isCancelled' | 'cancelReason' | 'cancelledDates'
+  >,
+  dateISO: string
+): boolean {
+  return getReminderCancelReasonOnDate(reminder, dateISO) !== null;
+}
+
 const REMINDER_WEEKDAY_NAMES: WeekdayRecurrenceKey[] = [
   'sunday',
   'monday',
@@ -330,16 +356,35 @@ export function isReminderScheduledOnDate(
   dateISO: string
 ): boolean {
   const rec = (reminder.recurrence || 'none').trim().toLowerCase();
+  if (reminder.dateISO > dateISO) return false;
   if (rec === 'none') return reminder.dateISO === dateISO;
   if (rec === 'daily') return true;
   const [y, m, d] = dateISO.split('-').map(Number);
   if (!y || !m || !d) return reminder.dateISO === dateISO;
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   if (rec === 'weekdays') return dow >= 0 && dow <= 5;
+
+  const [startYear, startMonth, startDay] = reminder.dateISO
+    .split('-')
+    .map(Number);
+  if (rec === 'weekly') {
+    const startDow = new Date(
+      Date.UTC(startYear, startMonth - 1, startDay)
+    ).getUTCDay();
+    return dow === startDow;
+  }
+  if (rec === 'monthly') {
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return d === Math.min(startDay, lastDay);
+  }
+  if (rec === 'yearly') {
+    if (m !== startMonth) return false;
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return d === Math.min(startDay, lastDay);
+  }
+
   const parts = rec.split(',').map((p) => p.trim());
-  const dayName = REMINDER_WEEKDAY_NAMES[dow];
-  if (parts.includes(dayName)) return true;
-  return reminder.dateISO === dateISO;
+  return parts.includes(REMINDER_WEEKDAY_NAMES[dow]);
 }
 
 export const reminderSchema = z.object({
@@ -354,6 +399,12 @@ export const reminderSchema = z.object({
     .trim()
     .refine(isValidReminderRecurrence, 'Invalid recurrence value'),
   alertMode: z.enum(['alarm', 'vibrate', 'both']).optional().default('both'),
+  isCancelled: z.boolean().optional(),
+  cancelReason: z.string().max(300).optional(),
+  cancelledDates: z
+    .record(isoDateSchema, z.string().max(300))
+    .optional()
+    .default({}),
 });
 
 export type SavingsGoalIcon =
@@ -383,14 +434,14 @@ export const SAVINGS_GOAL_PRESETS: {
   label: string;
   color: string;
 }[] = [
-    { icon: 'shield', label: 'Emergency', color: '#10B981' },
-    { icon: 'plane', label: 'Vacation', color: '#3B82F6' },
-    { icon: 'smartphone', label: 'Tech', color: '#8B5CF6' },
-    { icon: 'car', label: 'Vehicle', color: '#EF4444' },
-    { icon: 'home', label: 'Home', color: '#0EA5E9' },
-    { icon: 'heart', label: 'Wedding', color: '#EC4899' },
-    { icon: 'graduation', label: 'Study', color: '#F59E0B' },
-    { icon: 'target', label: 'Goal', color: '#0F172A' },
+    { icon: 'shield', label: 'Emergency', color: '#165E47' },
+    { icon: 'plane', label: 'Vacation', color: '#52708B' },
+    { icon: 'smartphone', label: 'Tech', color: '#7A6882' },
+    { icon: 'car', label: 'Vehicle', color: '#A9322C' },
+    { icon: 'home', label: 'Home', color: '#3A726A' },
+    { icon: 'heart', label: 'Wedding', color: '#94566A' },
+    { icon: 'graduation', label: 'Study', color: '#7C5F3A' },
+    { icon: 'target', label: 'Goal', color: '#5B5E7A' },
   ];
 
 export const savingsGoalSchema = z.object({
@@ -430,6 +481,13 @@ export type SupportedCurrency =
   | 'CAD'
   | 'JPY';
 
+export type CategoryScopeKey =
+  | 'expense'
+  | 'income'
+  | 'item'
+  | 'activity'
+  | 'reminder';
+
 export interface AppSettings {
   userName: string;
   userTitle: string;
@@ -444,9 +502,26 @@ export interface AppSettings {
   lastBackupAt?: string;
   hasCompletedOnboarding?: boolean;
   appLockEnabled?: boolean;
+  biometricLockEnabled?: boolean;
+  /** Legacy plaintext PIN. Read only for one-time migration to the hash fields. */
   appLockPin?: string;
+  appLockPinHash?: string;
+  appLockPinSalt?: string;
+  appLockFailedAttempts?: number;
+  appLockLockedUntil?: string;
+  /** Incremented when the native notification schedule format changes. */
+  notificationPlanVersion?: number;
+  /** Last time all reminder alarms were rebuilt (ISO timestamp). */
+  notificationPlanUpdatedAt?: string;
   categoryBudgets?: Record<string, number>;
   showQuickDockLabels?: boolean;
+  speakAlerts?: boolean;
+  alertVoice?: 'female' | 'male';
+  alertVoiceId?: string;
+  customCategories?: Partial<Record<CategoryScopeKey, string[]>>;
+  customPaymentMethods?: string[];
+  customItemStatuses?: string[];
+  customActivityUnits?: string[];
 }
 
 export const appSettingsSchema = z.object({
@@ -464,12 +539,43 @@ export const appSettingsSchema = z.object({
   lastBackupAt: z.string().optional(),
   hasCompletedOnboarding: z.boolean().optional(),
   appLockEnabled: z.boolean().optional(),
+  biometricLockEnabled: z.boolean().optional(),
   appLockPin: z
     .string()
     .regex(/^(\d{4})?$/, 'PIN must be 4 digits')
     .optional(),
+  appLockPinHash: z.string().optional(),
+  appLockPinSalt: z.string().optional(),
+  appLockFailedAttempts: z.number().int().min(0).optional().default(0),
+  appLockLockedUntil: z.string().optional(),
+  notificationPlanVersion: z.number().int().min(0).optional().default(0),
+  notificationPlanUpdatedAt: z.string().optional(),
   categoryBudgets: z.record(z.string(), z.number().nonnegative()).optional(),
   showQuickDockLabels: z.boolean().optional(),
+  speakAlerts: z.boolean().optional(),
+  alertVoice: z.enum(['female', 'male']).optional().default('female'),
+  alertVoiceId: z.string().max(120).optional(),
+  customCategories: z
+    .record(
+      z.string(),
+      z.array(z.string().trim().min(1).max(32)).min(1).max(30)
+    )
+    .optional(),
+  customPaymentMethods: z
+    .array(z.string().trim().min(1).max(32))
+    .min(1)
+    .max(20)
+    .optional(),
+  customItemStatuses: z
+    .array(z.string().trim().min(1).max(32))
+    .min(1)
+    .max(20)
+    .optional(),
+  customActivityUnits: z
+    .array(z.string().trim().min(1).max(20))
+    .min(1)
+    .max(20)
+    .optional(),
 });
 
 export const vaultBackupSchema = z.object({
@@ -490,6 +596,10 @@ export const vaultBackupSchema = z.object({
       id: z.string().min(1),
       createdAt: z.string(),
       updatedAt: z.string(),
+      // Optional inline photo bytes for portable restores. Older backups omit
+      // these fields and still validate.
+      imageBase64: z.string().optional(),
+      imageExtension: z.string().optional(),
     })
   ),
   itemHistory: z.array(
@@ -611,6 +721,19 @@ export const PAYMENT_METHODS: PaymentMethod[] = [
   'Other',
 ];
 
+/**
+ * Returns universal payment methods first for international currencies,
+ * and includes Nepali digital wallets (eSewa, Khalti, ConnectIPS) for NPR.
+ */
+export function getOrderedPaymentMethods(
+  currency: SupportedCurrency
+): PaymentMethod[] {
+  if (currency === 'NPR') {
+    return PAYMENT_METHODS;
+  }
+  return ['Card', 'Bank Transfer', 'Cash', 'Other'];
+}
+
 export const ITEM_CATEGORIES = [
   'Electronics',
   'Documents',
@@ -656,9 +779,9 @@ export const REMINDER_CATEGORIES = [
 ];
 
 export const REMINDER_PRIORITIES: { label: ReminderPriority; color: string }[] = [
-  { label: 'Low', color: '#2563EB' },
-  { label: 'Medium', color: '#D97706' },
-  { label: 'High', color: '#DC2626' },
+  { label: 'Low', color: '#24536E' },
+  { label: 'Medium', color: '#80603A' },
+  { label: 'High', color: '#A9322C' },
 ];
 
 export const REMINDER_ALERT_MODES: {
@@ -694,6 +817,12 @@ export function parseRecurrenceWeekdays(
   if (lower === 'daily') {
     return REMINDER_WEEKDAYS.map((d) => d.key);
   }
+  if (lower === 'weekdays') {
+    // VAULT follows Nepal's Sunday–Friday working week (Saturday weekend).
+    return REMINDER_WEEKDAYS.filter((d) => d.key !== 'saturday').map(
+      (d) => d.key
+    );
+  }
   const parts = lower
     .split(',')
     .map((p) => p.trim())
@@ -707,6 +836,7 @@ export function formatRecurrenceLabel(recurrence: ReminderRecurrence): string {
   if (!recurrence || recurrence === 'none') return 'Once';
   const lower = recurrence.trim().toLowerCase();
   if (lower === 'daily') return 'Every Day';
+  if (lower === 'weekdays') return 'Weekdays (Sun–Fri)';
   if (lower === 'weekly') return 'Weekly';
   if (lower === 'monthly') return 'Monthly';
   if (lower === 'yearly') return 'Yearly';

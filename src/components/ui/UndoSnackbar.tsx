@@ -36,8 +36,8 @@ export function UndoSnackbar({
         style={[
           styles.bar,
           {
-            backgroundColor: isDark ? '#1E293B' : '#0F172A',
-            borderColor: isDark ? '#334155' : '#1E293B',
+            backgroundColor: isDark ? '#2B2F2C' : '#1C1E1C',
+            borderColor: isDark ? '#2A2E37' : '#2B2F2C',
           },
         ]}
       >
@@ -52,7 +52,7 @@ export function UndoSnackbar({
           accessibilityRole="button"
           accessibilityLabel="Undo delete"
         >
-          <RotateCcw size={13} color="#38BDF8" strokeWidth={2.4} />
+          <RotateCcw size={13} color="#A9C0D4" strokeWidth={2.4} />
           <Text style={styles.undoText}>Undo</Text>
         </TouchableOpacity>
 
@@ -62,7 +62,7 @@ export function UndoSnackbar({
           accessibilityRole="button"
           accessibilityLabel="Dismiss notification"
         >
-          <X size={15} color="#94A3B8" />
+          <X size={15} color="#A8ADA3" />
         </TouchableOpacity>
       </View>
     </View>
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
   },
   msg: {
     flex: 1,
-    color: '#F8FAFC',
+    color: '#F5F3EE',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -103,12 +103,12 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    borderRadius: 10,
+    backgroundColor: 'rgba(195, 216, 233, 0.16)',
   },
   undoText: {
-    color: '#38BDF8',
+    color: '#A9C0D4',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

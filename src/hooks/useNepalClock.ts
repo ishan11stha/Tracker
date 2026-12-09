@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import {
   BSDate,
   adToBs,
@@ -33,32 +34,34 @@ export function useNepalClock(
 ): NepalClockState {
   const [now, setNow] = useState<Date>(() => new Date());
 
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null;
-    const tickMs = includeSeconds ? 1_000 : 30_000;
+  useFocusEffect(
+    useCallback(() => {
+      let interval: ReturnType<typeof setInterval> | null = null;
+      const tickMs = includeSeconds ? 1_000 : 30_000;
 
-    const start = () => {
-      if (interval !== null) clearInterval(interval);
-      interval = setInterval(() => setNow(new Date()), tickMs);
-    };
+      const start = () => {
+        if (interval !== null) clearInterval(interval);
+        interval = setInterval(() => setNow(new Date()), tickMs);
+      };
 
-    start();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        // Catch up immediately after returning from the background.
-        setNow(new Date());
-        start();
-      } else if (interval !== null) {
-        clearInterval(interval);
-        interval = null;
-      }
-    });
+      setNow(new Date());
+      start();
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          setNow(new Date());
+          start();
+        } else if (interval !== null) {
+          clearInterval(interval);
+          interval = null;
+        }
+      });
 
-    return () => {
-      if (interval !== null) clearInterval(interval);
-      subscription.remove();
-    };
-  }, [includeSeconds]);
+      return () => {
+        if (interval !== null) clearInterval(interval);
+        subscription.remove();
+      };
+    }, [includeSeconds])
+  );
 
   const timeParts = useMemo(() => {
     if (!useLocalTime) {

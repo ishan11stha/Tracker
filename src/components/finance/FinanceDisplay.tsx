@@ -158,7 +158,7 @@ export const CurrencyDisplayer: React.FC<CurrencyDisplayerProps> = ({
   }[size];
 
   const mainColor = color || theme.textPrimary;
-  const subColor = color ? `${color}CC` : theme.textMuted;
+  const subColor = color || theme.textMuted;
 
   return (
     <Text numberOfLines={1} style={styles.currencyRow}>
@@ -166,7 +166,7 @@ export const CurrencyDisplayer: React.FC<CurrencyDisplayerProps> = ({
         <Text
           style={{
             fontSize: fontSizes.int,
-            fontWeight: '800',
+            fontWeight: '600',
             color: mainColor,
           }}
         >
@@ -193,7 +193,7 @@ export const CurrencyDisplayer: React.FC<CurrencyDisplayerProps> = ({
               }
             : {
                 fontSize: fontSizes.int,
-                fontWeight: '800',
+                fontWeight: '600',
                 color: mainColor,
                 letterSpacing: -0.4,
               }
@@ -327,7 +327,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
   headerActionText: {
@@ -367,12 +367,12 @@ const styles = StyleSheet.create({
     paddingLeft: 6,
     paddingRight: 10,
     paddingVertical: 3.5,
-    borderRadius: 9999,
+    borderRadius: 109,
     gap: 2,
   },
   trendingText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   trendingAfterText: {
     fontSize: 11,

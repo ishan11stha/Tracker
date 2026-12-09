@@ -57,6 +57,48 @@ function getOverdueLabel(targetDateISO: string, todayISO: string): string | null
   return diffDays === 1 ? '1 day overdue' : `${diffDays} days overdue`;
 }
 
+
+const GOAL_LIGHT_ACCENTS: Record<string, string> = {
+  '#A65B52': '#A9322C',
+  '#B47A8C': '#8A4E63',
+  '#94566A': '#8A4E63',
+  '#9C7A4A': '#80603A',
+  '#7C5F3A': '#80603A',
+  '#5D7894': '#24536E',
+  '#52708B': '#24536E',
+  '#4F6478': '#24536E',
+  '#4F726C': '#3A726A',
+  '#7A6882': '#854F1A',
+  '#3D7956': '#165E47',
+  '#3F7A72': '#3A726A',
+};
+
+const GOAL_DARK_ACCENTS: Record<string, string> = {
+  '#165E47': '#63C29B',
+  '#5D7894': '#74B0D1',
+  '#52708B': '#74B0D1',
+  '#7A6882': '#E0A967',
+  '#A9322C': '#E67A73',
+  '#A65B52': '#E67A73',
+  '#3A726A': '#B7DDD5',
+  '#3F7A72': '#B7DDD5',
+  '#9C7A4A': '#C4A46E',
+  '#7C5F3A': '#C4A46E',
+  '#B47A8C': '#D8A6B4',
+  '#94566A': '#D8A6B4',
+  '#5B5E7A': '#A9B0CE',
+  '#24536E': '#74B0D1',
+  '#4F6478': '#74B0D1',
+  '#4F726C': '#B7DDD5',
+  '#3D7956': '#63C29B',
+};
+
+function goalAccent(color: string, isDark: boolean): string {
+  const key = color.toUpperCase();
+  if (!isDark) return GOAL_LIGHT_ACCENTS[key] ?? color;
+  return GOAL_DARK_ACCENTS[key] ?? '#E0A967';
+}
+
 export default function SavingsGoalsScreen() {
   const router = useRouter();
   const {
@@ -135,7 +177,7 @@ export default function SavingsGoalsScreen() {
     <SafeAreaView
       style={[
         styles.safeArea,
-        { backgroundColor: isDark ? '#0B0F19' : '#F8FAFC' },
+        { backgroundColor: isDark ? '#101211' : '#F3F1EA' },
       ]}
       edges={['top']}
     >
@@ -155,7 +197,7 @@ export default function SavingsGoalsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <ArrowLeft size={20} color={theme.textPrimary} />
+            <ArrowLeft size={20} color={isDark ? '#63C29B' : '#165E47'} />
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -171,13 +213,18 @@ export default function SavingsGoalsScreen() {
               },
             ]}
           >
-            <View style={styles.addGoalCircle}>
-              <Plus size={14} color="#FFFFFF" strokeWidth={2.8} />
+            <View
+                style={[
+                  styles.addGoalCircle,
+                  { backgroundColor: isDark ? '#63C29B' : '#165E47' },
+                ]}
+              >
+              <Plus size={14} color={isDark ? '#101211' : '#FFFFFF'} strokeWidth={2.8} />
             </View>
             <Text
               style={[
                 styles.addGoalText,
-                { color: isDark ? '#34D399' : '#065F46' },
+                { color: isDark ? '#63C29B' : '#35503F' },
               ]}
             >
               Add Goal
@@ -200,13 +247,13 @@ export default function SavingsGoalsScreen() {
                       backgroundColor: 'rgba(255, 255, 255, 0.07)',
                       borderColor: 'transparent',
                     }
-                  : { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' },
+                  : { backgroundColor: '#F3F1EA', borderColor: '#DED9CC' },
               ]}
             >
               <Text
                 style={[
                   styles.summaryLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#64748B' },
+                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#555950' },
                 ]}
               >
                 Saved
@@ -214,7 +261,7 @@ export default function SavingsGoalsScreen() {
               <Text
                 style={[
                   styles.summaryValue,
-                  { color: isDark ? '#34D399' : '#059669' },
+                  { color: isDark ? '#63C29B' : '#165E47' },
                 ]}
                 numberOfLines={1}
               >
@@ -230,13 +277,13 @@ export default function SavingsGoalsScreen() {
                       backgroundColor: 'rgba(255, 255, 255, 0.07)',
                       borderColor: 'transparent',
                     }
-                  : { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' },
+                  : { backgroundColor: '#F3F1EA', borderColor: '#DED9CC' },
               ]}
             >
               <Text
                 style={[
                   styles.summaryLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#64748B' },
+                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#555950' },
                 ]}
               >
                 Target
@@ -244,7 +291,7 @@ export default function SavingsGoalsScreen() {
               <Text
                 style={[
                   styles.summaryValue,
-                  { color: isDark ? '#60A5FA' : '#2563EB' },
+                  { color: isDark ? '#74B0D1' : '#24536E' },
                 ]}
                 numberOfLines={1}
               >
@@ -268,8 +315,10 @@ export default function SavingsGoalsScreen() {
         {displayedGoals.length === 0 ? (
           <EmptyState
             isDark={isDark}
-            icon={<Target size={22} color="#10B981" />}
-            accentColor="#10B981"
+            icon={
+              <Target size={22} color={isDark ? '#63C29B' : '#165E47'} />
+            }
+            accentColor={isDark ? '#63C29B' : '#165E47'}
             title={
               activeTab === 'active'
                 ? 'No active savings goals'
@@ -316,10 +365,10 @@ export default function SavingsGoalsScreen() {
                   <View
                     style={[
                       styles.goalIconCircle,
-                      { backgroundColor: `${goal.color}1C` },
+                      { backgroundColor: `${goalAccent(goal.color, isDark)}1C` },
                     ]}
                   >
-                    {renderGoalIcon(goal.icon, goal.color, 21)}
+                    {renderGoalIcon(goal.icon, goalAccent(goal.color, isDark), 21)}
                   </View>
 
                   <View style={{ flex: 1 }}>
@@ -337,7 +386,12 @@ export default function SavingsGoalsScreen() {
                   </View>
 
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[styles.goalSavedAmt, { color: goal.color }]}>
+                    <Text
+                      style={[
+                        styles.goalSavedAmt,
+                        { color: goalAccent(goal.color, isDark) },
+                      ]}
+                    >
                       {formatCurrency(
                         goal.savedAmount,
                         settings.currency,
@@ -369,7 +423,7 @@ export default function SavingsGoalsScreen() {
                   <View
                     style={[
                       styles.progressFill,
-                      { backgroundColor: goal.color, width: `${pct}%` },
+                      { backgroundColor: goalAccent(goal.color, isDark), width: `${pct}%` },
                     ]}
                   />
                 </View>
@@ -379,11 +433,11 @@ export default function SavingsGoalsScreen() {
                   <View style={styles.remainingWrap}>
                     {isAchieved ? (
                       <>
-                        <CheckCircle2 size={14} color="#10B981" />
+                        <CheckCircle2 size={14} color={isDark ? '#63C29B' : '#165E47'} />
                         <Text
                           style={[
                             styles.remainingText,
-                            { color: '#10B981', fontWeight: '700' },
+                            { color: isDark ? '#63C29B' : '#165E47', fontWeight: '700' },
                           ]}
                         >
                           Goal Achieved!
@@ -411,9 +465,18 @@ export default function SavingsGoalsScreen() {
                   </View>
 
                   {overdueLabel ? (
-                    <View style={styles.overdueBadge}>
-                      <AlertCircle size={12} color="#DC2626" />
-                      <Text style={styles.overdueText}>{overdueLabel}</Text>
+                    <View
+                      style={[
+                        styles.overdueBadge,
+                        {
+                          backgroundColor: isDark
+                            ? 'rgba(224, 163, 154, 0.14)'
+                            : '#F3E9E7',
+                        },
+                      ]}
+                    >
+                      <AlertCircle size={12} color={theme.expense} />
+                      <Text style={[styles.overdueText, { color: theme.expense }]}>{overdueLabel}</Text>
                     </View>
                   ) : goal.targetDateISO ? (
                     <Text
@@ -444,12 +507,19 @@ export default function SavingsGoalsScreen() {
                       }}
                       style={[
                         styles.depositBtn,
-                        { backgroundColor: `${goal.color}1A` },
+                        { backgroundColor: `${goalAccent(goal.color, isDark)}1A` },
                       ]}
                     >
-                      <Plus size={14} color={goal.color} strokeWidth={2.6} />
+                      <Plus
+                        size={14}
+                        color={goalAccent(goal.color, isDark)}
+                        strokeWidth={1.8}
+                      />
                       <Text
-                        style={[styles.depositBtnText, { color: goal.color }]}
+                        style={[
+                          styles.depositBtnText,
+                          { color: goalAccent(goal.color, isDark) },
+                        ]}
                       >
                         Add Savings
                       </Text>
@@ -474,7 +544,7 @@ export default function SavingsGoalsScreen() {
                       style={styles.iconBtn}
                       hitSlop={8}
                     >
-                      <Trash2 size={15} color="#EF4444" />
+                      <Trash2 size={15} color={theme.expense} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -551,12 +621,22 @@ export default function SavingsGoalsScreen() {
               style={[
                 styles.depositConfirmBtn,
                 {
-                  backgroundColor: depositGoal?.color || '#10B981',
+                  backgroundColor: goalAccent(
+                    depositGoal?.color || '#165E47',
+                    isDark
+                  ),
                   opacity: depositValue > 0 ? 1 : 0.5,
                 },
               ]}
             >
-              <Text style={styles.depositConfirmText}>Save Contribution</Text>
+              <Text
+                style={[
+                  styles.depositConfirmText,
+                  { color: isDark ? '#101211' : '#FFFFFF' },
+                ]}
+              >
+                Save Contribution
+              </Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
@@ -598,24 +678,24 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
     paddingRight: 14,
     paddingVertical: 7,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
   addGoalCircle: {
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#10B981',
+    backgroundColor: '#165E47',
     alignItems: 'center',
     justifyContent: 'center',
   },
   addGoalText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   screenTitle: {
     fontSize: 24,
-    fontWeight: '900',
+    fontWeight: '700',
     marginBottom: 14,
   },
   summaryPairRow: {
@@ -636,7 +716,7 @@ const styles = StyleSheet.create({
   },
   summaryValue: {
     fontSize: 22,
-    fontWeight: '900',
+    fontWeight: '700',
   },
   tabsRow: {
     flexDirection: 'row',
@@ -662,7 +742,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   emptySub: {
     fontSize: 12.5,
@@ -690,7 +770,7 @@ const styles = StyleSheet.create({
   },
   goalTitle: {
     fontSize: 15.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   goalPctSub: {
     fontSize: 12,
@@ -699,7 +779,7 @@ const styles = StyleSheet.create({
   },
   goalSavedAmt: {
     fontSize: 15.5,
-    fontWeight: '900',
+    fontWeight: '700',
   },
   goalTargetSub: {
     fontSize: 11.5,
@@ -708,13 +788,13 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     height: 8,
-    borderRadius: 999,
+    borderRadius: 10,
     overflow: 'hidden',
     marginBottom: 10,
   },
   progressFill: {
     height: '100%',
-    borderRadius: 999,
+    borderRadius: 10,
   },
   goalFooterRow: {
     flexDirection: 'row',
@@ -739,13 +819,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FEE2E2',
+    backgroundColor: '#F3E9E7',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
   },
   overdueText: {
-    color: '#DC2626',
+    color: '#A9322C',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -767,7 +847,7 @@ const styles = StyleSheet.create({
   },
   depositBtnText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   editDeleteGroup: {
     flexDirection: 'row',
@@ -798,7 +878,7 @@ const styles = StyleSheet.create({
   },
   depositTitle: {
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   depositSub: {
     fontSize: 12.5,
@@ -821,6 +901,6 @@ const styles = StyleSheet.create({
   depositConfirmText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

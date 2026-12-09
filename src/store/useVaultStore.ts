@@ -28,6 +28,7 @@ import {
   dbUpdateActivity,
   dbUpdateItem,
   dbUpdateReminder,
+  dbUpdateReminderNotificationId,
   dbUpdateSavingsGoal,
   dbUpdateTransaction,
 } from '../db/database';
@@ -49,8 +50,11 @@ import {
   transactionSchema,
 } from '../types';
 import {
+  MAX_REMINDER_TRIGGERS,
   cancelAllScheduledReminderNotifications,
   cancelReminderNotification,
+  cancelScheduledReminderPlan,
+  getNotificationPermissionGranted,
   requestNotificationPermissions,
   scheduleReminderNotification,
 } from '../utils/notifications';
@@ -62,8 +66,17 @@ import {
   calculateAccountBalances,
 } from '../utils/accountBalances';
 import { DEFAULT_SETTINGS } from '../constants/appSettings';
-import { deletePersistedItemImage } from '../utils/itemImages';
+import {
+  deletePersistedItemImage,
+  restorePersistedItemImage,
+} from '../utils/itemImages';
+import {
+  applyLocalDeviceSettings,
+  toPortableBackupSettings,
+} from '../utils/backupPrivacy';
 import { triggerLightHaptic } from '../utils/haptics';
+import { configureAlertSpeech } from '../utils/alertSpeech';
+import { createPinSalt, hashPin } from '../utils/appLock';
 
 export {
   AccountSummaryGrouping,
@@ -140,8 +153,10 @@ interface VaultState {
   editReminder: (
     id: string,
     data: Omit<ReminderItem, 'id' | 'isCompleted' | 'notificationId' | 'createdAt' | 'updatedAt'>
-  ) => Promise<void>;
+  ) => Promise<ReminderItem | null>;
   toggleReminderCompleted: (id: string, targetDateISO?: string) => Promise<void>;
+  cancelReminder: (id: string, reason: string, targetDateISO?: string) => Promise<void>;
+  restoreCancelledReminder: (id: string, targetDateISO?: string) => Promise<void>;
   removeReminder: (id: string) => Promise<void>;
 
   // Savings Goals
@@ -169,6 +184,128 @@ interface VaultState {
   resetAllData: () => Promise<void>;
 }
 
+const NOTIFICATION_PLAN_VERSION = 3;
+const NOTIFICATION_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
+const NOTIFICATION_TRIGGER_BUDGET = 400;
+
+function reminderNeedsAlarm(reminder: ReminderItem): boolean {
+  if (reminder.isCancelled) return false;
+  return !(reminder.recurrence === 'none' && reminder.isCompleted);
+}
+
+/**
+ * Keeps the total number of pending Android alarms bounded. A per-reminder
+ * share is safer than letting twenty recurring reminders create hundreds of
+ * exact alarms and hit an OEM/AlarmManager limit.
+ */
+function getReminderTriggerBudget(activeCount: number): number {
+  // Never reserve a 10-alarm minimum per reminder: with 50+ active reminders
+  // that would exceed the global budget and make Android reject the tail.
+  return Math.max(
+    1,
+    Math.min(
+      MAX_REMINDER_TRIGGERS,
+      Math.floor(NOTIFICATION_TRIGGER_BUDGET / Math.max(1, activeCount))
+    )
+  );
+}
+
+async function rebuildReminderNotifications(
+  settings: AppSettings,
+  reminders: ReminderItem[],
+  allowPrompt: boolean
+): Promise<ReminderItem[]> {
+  await cancelAllScheduledReminderNotifications();
+  const activeCount = reminders.filter(reminderNeedsAlarm).length;
+  const budget = getReminderTriggerBudget(activeCount);
+  const repeatCount = settings.alarmRepeatCount || 1;
+  const updated: ReminderItem[] = [];
+
+  for (const reminder of reminders) {
+    if (!reminderNeedsAlarm(reminder)) {
+      if (reminder.notificationId) {
+        await dbUpdateReminderNotificationId(reminder.id, '');
+      }
+      updated.push({ ...reminder, notificationId: '' });
+      continue;
+    }
+
+    const notificationId = await scheduleReminderNotification(
+      { ...reminder, notificationId: '' },
+      settings.notificationsEnabled,
+      repeatCount,
+      settings.alertVoice,
+      allowPrompt,
+      budget,
+      settings.preferredCalendar === 'AD'
+    );
+    if (notificationId !== (reminder.notificationId || '')) {
+      await dbUpdateReminderNotificationId(reminder.id, notificationId);
+    }
+    updated.push({ ...reminder, notificationId });
+  }
+
+  return updated;
+}
+
+function notificationPlanIsDue(settings: AppSettings): boolean {
+  if (!settings.notificationsEnabled) return false;
+  if ((settings.notificationPlanVersion ?? 0) < NOTIFICATION_PLAN_VERSION) {
+    return true;
+  }
+  const refreshedAt = Date.parse(settings.notificationPlanUpdatedAt || '');
+  return (
+    !Number.isFinite(refreshedAt) ||
+    Date.now() - refreshedAt > NOTIFICATION_REFRESH_MS
+  );
+}
+
+async function migrateLegacyAppLock(settings: AppSettings): Promise<AppSettings> {
+  try {
+    let hash = settings.appLockPinHash || '';
+    let salt = settings.appLockPinSalt || '';
+    const legacyPin = /^\d{4}$/.test(settings.appLockPin || '')
+      ? settings.appLockPin || ''
+      : '';
+
+    if (!hash && legacyPin) {
+      salt = salt || createPinSalt();
+      hash = await hashPin(legacyPin, salt);
+    }
+
+    const enabled = Boolean(settings.appLockEnabled && hash && salt);
+    if (
+      hash !== (settings.appLockPinHash || '') ||
+      salt !== (settings.appLockPinSalt || '') ||
+      (legacyPin && settings.appLockPin) ||
+      enabled !== Boolean(settings.appLockEnabled)
+    ) {
+      const migrated: AppSettings = {
+        ...settings,
+        appLockPin: '',
+        appLockPinHash: hash,
+        appLockPinSalt: salt,
+        appLockEnabled: enabled,
+        appLockFailedAttempts: settings.appLockFailedAttempts || 0,
+        appLockLockedUntil: settings.appLockLockedUntil || '',
+      };
+      await dbSaveSettings(migrated);
+      return migrated;
+    }
+    return settings;
+  } catch {
+    // If hashing is unavailable, never keep a plaintext PIN or claim the app
+    // is locked with no usable credential.
+    return {
+      ...settings,
+      appLockPin: '',
+      appLockEnabled: false,
+      appLockFailedAttempts: 0,
+      appLockLockedUntil: '',
+    };
+  }
+}
+
 export const useVaultStore = create<VaultState>((set, get) => ({
   isHydrated: false,
   isSubmitting: false,
@@ -186,13 +323,13 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   hydrateFromDB: async () => {
     try {
       const [
-        settings,
+        storedSettings,
         accounts,
         transactions,
         items,
         itemHistory,
         activities,
-        reminders,
+        storedReminders,
         savingsGoals,
       ] = await Promise.all([
         dbGetSettings(),
@@ -205,11 +342,94 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         dbGetAllSavingsGoals(),
       ]);
 
+      let settings = await migrateLegacyAppLock(storedSettings);
+      let reminders = storedReminders;
+      let nextTransactions = transactions;
+      let hydrationWarning: string | null = null;
+
+      // Materialize due weekly/monthly recurring transactions (capped at 12 per item)
+      try {
+        const todayISO = getNowInNPT().isoDate;
+        const recurringDue = nextTransactions.filter(
+          (t) =>
+            (t.recurrence === 'weekly' || t.recurrence === 'monthly') &&
+            t.dateISO < todayISO
+        );
+        if (recurringDue.length > 0) {
+          const advanceDate = (iso: string, mode: 'weekly' | 'monthly'): string => {
+            const [y, m, d] = iso.split('-').map(Number);
+            const dt = new Date(Date.UTC(y, m - 1, d));
+            if (mode === 'weekly') {
+              dt.setUTCDate(dt.getUTCDate() + 7);
+            } else {
+              const targetMonth = dt.getUTCMonth() + 1;
+              dt.setUTCMonth(targetMonth);
+              // Clamp end-of-month rollover (e.g. Jan 31 -> Feb 28)
+              if (dt.getUTCMonth() !== targetMonth % 12) {
+                dt.setUTCDate(0);
+              }
+            }
+            return dt.toISOString().slice(0, 10);
+          };
+
+          const created: Transaction[] = [];
+          const updatedIds = new Set<string>();
+          for (const seed of recurringDue) {
+            const mode = seed.recurrence as 'weekly' | 'monthly';
+            let cursor = advanceDate(seed.dateISO, mode);
+            let steps = 0;
+            const chain: string[] = [];
+            while (cursor <= todayISO && steps < 12) {
+              chain.push(cursor);
+              cursor = advanceDate(cursor, mode);
+              steps += 1;
+            }
+            if (chain.length === 0) continue;
+
+            const nowStamp = new Date().toISOString();
+            const retiredSeed: Transaction = {
+              ...seed,
+              recurrence: 'none',
+              updatedAt: nowStamp,
+            };
+            await dbUpdateTransaction(retiredSeed);
+            updatedIds.add(seed.id);
+
+            for (let i = 0; i < chain.length; i += 1) {
+              const isLatest = i === chain.length - 1;
+              const spawned: Transaction = {
+                ...seed,
+                id: `txn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${i}`,
+                dateISO: chain[i],
+                recurrence: isLatest ? mode : 'none',
+                createdAt: nowStamp,
+                updatedAt: nowStamp,
+              };
+              await dbInsertTransaction(spawned);
+              created.push(spawned);
+            }
+          }
+
+          if (created.length > 0) {
+            nextTransactions = [
+              ...created,
+              ...nextTransactions.map((t) =>
+                updatedIds.has(t.id) ? { ...t, recurrence: 'none' as const } : t
+              ),
+            ].sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+          }
+        }
+      } catch {
+        // Non-blocking: never fail startup if recurring catch-up hits an edge case.
+      }
+
+      // Keep the splash visible until a one-time plan migration finishes. This
+      // prevents a user edit from racing the async notification rebuild.
       set({
-        isHydrated: true,
+        isHydrated: false,
         settings,
         accounts,
-        transactions,
+        transactions: nextTransactions,
         items,
         itemHistory,
         activities,
@@ -218,31 +438,46 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         error: null,
       });
 
-      // Ensure active recurring/upcoming reminders have up-to-date Android notifications queued
-      if (settings.notificationsEnabled && reminders.some((r) => !r.isCompleted)) {
-        const repeatCount = settings.alarmRepeatCount || 1;
-        void (async () => {
-          await cancelAllScheduledReminderNotifications();
-          const refreshed: ReminderItem[] = [];
-          for (const rem of reminders) {
-            if (!rem.isCompleted) {
-              const newNotifId = await scheduleReminderNotification(
-                { ...rem, notificationId: '' },
-                true,
-                repeatCount
-              );
-              const updated = { ...rem, notificationId: newNotifId };
-              if (newNotifId !== (rem.notificationId || '')) {
-                await dbUpdateReminder(updated);
-              }
-              refreshed.push(updated);
-            } else {
-              refreshed.push(rem);
-            }
+      configureAlertSpeech(
+        Boolean(settings.speakAlerts),
+        settings.alertVoice,
+        settings.alertVoiceId
+      );
+
+      if (
+        settings.notificationsEnabled &&
+        reminders.some(reminderNeedsAlarm) &&
+        notificationPlanIsDue(settings)
+      ) {
+        const permissionGranted = await getNotificationPermissionGranted();
+        if (permissionGranted) {
+          try {
+            reminders = await rebuildReminderNotifications(
+              settings,
+              reminders,
+              false
+            );
+            settings = {
+              ...settings,
+              notificationPlanVersion: NOTIFICATION_PLAN_VERSION,
+              notificationPlanUpdatedAt: new Date().toISOString(),
+            };
+            await dbSaveSettings(settings);
+          } catch (err) {
+            hydrationWarning =
+              err instanceof Error
+                ? err.message
+                : 'Could not rebuild reminder alarms';
           }
-          set({ reminders: refreshed });
-        })();
+        }
       }
+
+      set({
+        isHydrated: true,
+        settings,
+        reminders,
+        error: hydrationWarning,
+      });
     } catch (err) {
       set({
         isHydrated: true,
@@ -272,6 +507,18 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       return false;
     }
 
+    if (
+      partial.speakAlerts !== undefined ||
+      partial.alertVoice !== undefined ||
+      partial.alertVoiceId !== undefined
+    ) {
+      configureAlertSpeech(
+        Boolean(nextSettings.speakAlerts),
+        nextSettings.alertVoice,
+        nextSettings.alertVoiceId
+      );
+    }
+
     // If notificationsEnabled or alarmRepeatCount changed, sync all pending reminder notifications.
     const notifToggled =
       partial.notificationsEnabled !== undefined &&
@@ -279,39 +526,62 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     const repeatChanged =
       partial.alarmRepeatCount !== undefined &&
       partial.alarmRepeatCount !== prevSettings.alarmRepeatCount;
+    const calendarChanged =
+      partial.preferredCalendar !== undefined &&
+      partial.preferredCalendar !== prevSettings.preferredCalendar;
+    const speechChanged =
+      (partial.speakAlerts !== undefined &&
+        partial.speakAlerts !== prevSettings.speakAlerts) ||
+      (partial.alertVoiceId !== undefined &&
+        partial.alertVoiceId !== prevSettings.alertVoiceId);
 
-    if (notifToggled || (repeatChanged && nextSettings.notificationsEnabled)) {
+    if (
+      notifToggled ||
+      ((repeatChanged || calendarChanged || speechChanged) &&
+        nextSettings.notificationsEnabled)
+    ) {
       try {
-        const repeatCount = nextSettings.alarmRepeatCount || 1;
-        // Wipe all existing scheduled notifications first so stale bursts from previous settings never linger
-        await cancelAllScheduledReminderNotifications();
-        if (nextSettings.notificationsEnabled) {
-          await requestNotificationPermissions(repeatCount);
-        }
         const currentReminders = get().reminders;
-        const updatedReminders: ReminderItem[] = [];
-
-        for (const rem of currentReminders) {
-          if (rem.isCompleted) {
-            updatedReminders.push(rem);
-            continue;
+        if (!nextSettings.notificationsEnabled) {
+          await cancelAllScheduledReminderNotifications();
+          const cleared: ReminderItem[] = [];
+          for (const reminder of currentReminders) {
+            if (reminder.notificationId) {
+              await dbUpdateReminderNotificationId(reminder.id, '');
+            }
+            cleared.push({ ...reminder, notificationId: '' });
           }
-          if (!nextSettings.notificationsEnabled) {
-            const cleared = { ...rem, notificationId: '' };
-            await dbUpdateReminder(cleared);
-            updatedReminders.push(cleared);
-          } else {
-            const newNotifId = await scheduleReminderNotification(
-              { ...rem, notificationId: '' },
-              true,
-              repeatCount
-            );
-            const scheduled = { ...rem, notificationId: newNotifId };
-            await dbUpdateReminder(scheduled);
-            updatedReminders.push(scheduled);
+          set({ reminders: cleared });
+        } else {
+          const granted = await requestNotificationPermissions(
+            nextSettings.alarmRepeatCount || 1
+          );
+          if (!granted) {
+            const disabled = {
+              ...nextSettings,
+              notificationsEnabled: false,
+            };
+            await dbSaveSettings(disabled);
+            set({
+              settings: disabled,
+              error:
+                'Android blocked notification permission, so reminders were disabled.',
+            });
+            return false;
           }
+          const rebuilt = await rebuildReminderNotifications(
+            nextSettings,
+            currentReminders,
+            false
+          );
+          const syncedSettings: AppSettings = {
+            ...nextSettings,
+            notificationPlanVersion: NOTIFICATION_PLAN_VERSION,
+            notificationPlanUpdatedAt: new Date().toISOString(),
+          };
+          await dbSaveSettings(syncedSettings);
+          set({ reminders: rebuilt, settings: syncedSettings });
         }
-        set({ reminders: updatedReminders });
       } catch (err) {
         set({
           error:
@@ -383,11 +653,13 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       set((s) => ({
         accounts: s.accounts.filter((a) => a.id !== id),
         transactions: fallback
-          ? s.transactions.map((t) =>
-              t.accountId === id
-                ? { ...t, accountId: fallback.id, accountScope: fallback.scope }
-                : t
-            )
+          ? s.transactions.map((t) => ({
+              ...t,
+              accountId: t.accountId === id ? fallback.id : t.accountId,
+              toAccountId: t.toAccountId === id ? fallback.id : t.toAccountId,
+              accountScope:
+                t.accountId === id ? fallback.scope : t.accountScope,
+            }))
           : s.transactions,
         error: null,
       }));
@@ -448,7 +720,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       const validated = transactionSchema.parse(data);
       const accounts = get().accounts;
       let accountId = validated.accountId || existing.accountId;
-      if (accounts.length > 0) {
+      if (!validated.toAccountId && accounts.length > 0) {
         const scope =
           validated.accountScope || existing.accountScope || 'Personal';
         const payment = validated.paymentMethod || existing.paymentMethod;
@@ -465,6 +737,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         ...existing,
         ...validated,
         accountId,
+        toAccountId: validated.toAccountId,
         updatedAt: new Date().toISOString(),
       };
       await dbUpdateTransaction(updated);
@@ -711,16 +984,28 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         createdAt: now,
         updatedAt: now,
       };
+      // Persist first. If Android denies the alarm, the user still has the
+      // reminder and sees an explicit warning instead of losing the record.
+      await dbInsertReminder(draft);
+      const settings = get().settings;
       const notifId = await scheduleReminderNotification(
         draft,
-        get().settings.notificationsEnabled,
-        get().settings.alarmRepeatCount || 1
+        settings.notificationsEnabled,
+        settings.alarmRepeatCount || 1,
+        settings.alertVoice,
+        true,
+        getReminderTriggerBudget(
+          get().reminders.filter(reminderNeedsAlarm).length + 1
+        ),
+        settings.preferredCalendar === 'AD'
       );
+      if (notifId) {
+        await dbUpdateReminderNotificationId(draft.id, notifId);
+      }
       const finalReminder: ReminderItem = {
         ...draft,
         notificationId: notifId,
       };
-      await dbInsertReminder(finalReminder);
       const reminders = await dbGetAllReminders();
       set({ reminders, isSubmitting: false });
       return finalReminder;
@@ -734,13 +1019,13 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   },
 
   editReminder: async (id, data) => {
-    if (get().isSubmitting) return;
+    if (get().isSubmitting) return null;
     set({ isSubmitting: true, error: null });
     try {
       const existing = get().reminders.find((r) => r.id === id);
       if (!existing) {
         set({ isSubmitting: false });
-        return;
+        return null;
       }
       const validated = reminderSchema.parse(data);
       const draft: ReminderItem = {
@@ -748,18 +1033,31 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         ...validated,
         updatedAt: new Date().toISOString(),
       };
+      // Write the user's edits before touching alarms. A scheduling failure
+      // must not silently discard the newly edited time or recurrence.
+      await dbUpdateReminder(draft);
+      const settings = get().settings;
       const notifId = await scheduleReminderNotification(
         draft,
-        get().settings.notificationsEnabled,
-        get().settings.alarmRepeatCount || 1
+        settings.notificationsEnabled,
+        settings.alarmRepeatCount || 1,
+        settings.alertVoice,
+        true,
+        getReminderTriggerBudget(
+          get().reminders.filter(reminderNeedsAlarm).length
+        ),
+        settings.preferredCalendar === 'AD'
       );
       const updated: ReminderItem = {
         ...draft,
         notificationId: notifId,
       };
-      await dbUpdateReminder(updated);
+      if (notifId !== (draft.notificationId || '')) {
+        await dbUpdateReminderNotificationId(id, notifId);
+      }
       const reminders = await dbGetAllReminders();
       set({ reminders, isSubmitting: false });
+      return updated;
     } catch (err) {
       set({
         isSubmitting: false,
@@ -801,6 +1099,30 @@ export const useVaultStore = create<VaultState>((set, get) => ({
           error: null,
         }));
         await dbUpdateReminder(updated);
+
+        // Rebuild the rolling plan so checking today off cancels today's
+        // remaining bursts and starts again at the next uncompleted date.
+        const settings = get().settings;
+        const notifId = await scheduleReminderNotification(
+          updated,
+          settings.notificationsEnabled,
+          settings.alarmRepeatCount || 1,
+          settings.alertVoice,
+          false,
+          getReminderTriggerBudget(
+            get().reminders.filter(reminderNeedsAlarm).length
+          ),
+          settings.preferredCalendar === 'AD'
+        );
+        if (notifId !== (updated.notificationId || '')) {
+          await dbUpdateReminderNotificationId(id, notifId);
+        }
+        set((state) => ({
+          reminders: state.reminders.map((r) =>
+            r.id === id ? { ...updated, notificationId: notifId } : r
+          ),
+          error: null,
+        }));
         return;
       }
 
@@ -818,14 +1140,21 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
       let notifId = existing.notificationId || '';
 
-      if (nextCompleted && notifId) {
-        await cancelReminderNotification(notifId);
+      if (nextCompleted) {
+        await cancelScheduledReminderPlan(id);
         notifId = '';
-      } else if (!nextCompleted) {
+      } else {
+        const settings = get().settings;
         notifId = await scheduleReminderNotification(
           { ...existing, isCompleted: false },
-          get().settings.notificationsEnabled,
-          get().settings.alarmRepeatCount || 1
+          settings.notificationsEnabled,
+          settings.alarmRepeatCount || 1,
+          settings.alertVoice,
+          false,
+          getReminderTriggerBudget(
+            get().reminders.filter(reminderNeedsAlarm).length
+          ),
+          settings.preferredCalendar === 'AD'
         );
       }
 
@@ -847,6 +1176,158 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     }
   },
 
+  cancelReminder: async (id, reason, targetDateISO) => {
+    const trimmed = reason.trim();
+    if (!trimmed) return;
+    const existing = get().reminders.find((r) => r.id === id);
+    if (!existing) return;
+
+    const isRepeating = Boolean(
+      existing.recurrence && existing.recurrence !== 'none'
+    );
+
+    if (isRepeating) {
+      const dateKey = targetDateISO || getNowInNPT().isoDate;
+      const updated: ReminderItem = {
+        ...existing,
+        isCancelled: false,
+        cancelledDates: {
+          ...(existing.cancelledDates || {}),
+          [dateKey]: trimmed,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      triggerLightHaptic();
+      set((state) => ({
+        reminders: state.reminders.map((r) => (r.id === id ? updated : r)),
+        error: null,
+      }));
+      try {
+        await dbUpdateReminder(updated);
+        const settings = get().settings;
+        const notifId = await scheduleReminderNotification(
+          updated,
+          settings.notificationsEnabled,
+          settings.alarmRepeatCount || 1,
+          settings.alertVoice,
+          false,
+          getReminderTriggerBudget(
+            get().reminders.filter(reminderNeedsAlarm).length
+          ),
+          settings.preferredCalendar === 'AD'
+        );
+        if (notifId !== (updated.notificationId || '')) {
+          await dbUpdateReminderNotificationId(id, notifId);
+        }
+        set((state) => ({
+          reminders: state.reminders.map((r) =>
+            r.id === id ? { ...updated, notificationId: notifId } : r
+          ),
+          error: null,
+        }));
+      } catch (err) {
+        set((state) => ({
+          reminders: state.reminders.map((r) => (r.id === id ? existing : r)),
+          error:
+            err instanceof Error ? err.message : 'Failed to cancel reminder',
+        }));
+      }
+      return;
+    }
+
+    const updated: ReminderItem = {
+      ...existing,
+      isCancelled: true,
+      cancelReason: trimmed,
+      isCompleted: false,
+      notificationId: '',
+      updatedAt: new Date().toISOString(),
+    };
+    triggerLightHaptic();
+    set((state) => ({
+      reminders: state.reminders.map((r) => (r.id === id ? updated : r)),
+      error: null,
+    }));
+
+    try {
+      await cancelReminderNotification(existing.notificationId);
+      await cancelScheduledReminderPlan(id);
+      await dbUpdateReminder(updated);
+    } catch (err) {
+      set((state) => ({
+        reminders: state.reminders.map((r) => (r.id === id ? existing : r)),
+        error:
+          err instanceof Error ? err.message : 'Failed to cancel reminder',
+      }));
+    }
+  },
+
+  restoreCancelledReminder: async (id, targetDateISO) => {
+    const existing = get().reminders.find((r) => r.id === id);
+    if (!existing) return;
+
+    const isRepeating = Boolean(
+      existing.recurrence && existing.recurrence !== 'none'
+    );
+
+    let updated: ReminderItem;
+    if (isRepeating) {
+      const dateKey = targetDateISO || getNowInNPT().isoDate;
+      const nextMap = { ...(existing.cancelledDates || {}) };
+      delete nextMap[dateKey];
+      updated = {
+        ...existing,
+        isCancelled: false,
+        cancelledDates: nextMap,
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      updated = {
+        ...existing,
+        isCancelled: false,
+        cancelReason: '',
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    triggerLightHaptic();
+    set((state) => ({
+      reminders: state.reminders.map((r) => (r.id === id ? updated : r)),
+      error: null,
+    }));
+
+    try {
+      await dbUpdateReminder(updated);
+      const settings = get().settings;
+      const notifId = await scheduleReminderNotification(
+        updated,
+        settings.notificationsEnabled,
+        settings.alarmRepeatCount || 1,
+        settings.alertVoice,
+        false,
+        getReminderTriggerBudget(
+          get().reminders.filter(reminderNeedsAlarm).length
+        ),
+        settings.preferredCalendar === 'AD'
+      );
+      if (notifId !== (updated.notificationId || '')) {
+        await dbUpdateReminderNotificationId(id, notifId);
+      }
+      set((state) => ({
+        reminders: state.reminders.map((r) =>
+          r.id === id ? { ...updated, notificationId: notifId } : r
+        ),
+        error: null,
+      }));
+    } catch (err) {
+      set((state) => ({
+        reminders: state.reminders.map((r) => (r.id === id ? existing : r)),
+        error:
+          err instanceof Error ? err.message : 'Failed to restore reminder',
+      }));
+    }
+  },
+
   removeReminder: async (id) => {
     const prev = get().reminders;
     const existing = prev.find((r) => r.id === id);
@@ -855,9 +1336,8 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       error: null,
     });
     try {
-      if (existing?.notificationId) {
-        await cancelReminderNotification(existing.notificationId);
-      }
+      await cancelReminderNotification(existing?.notificationId);
+      await cancelScheduledReminderPlan(id);
       await dbDeleteReminder(id);
     } catch (err) {
       set({
@@ -1143,7 +1623,9 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
-      settings: state.settings,
+      // The app-lock PIN is a device-local credential. It must never travel in a
+      // shareable backup file, so exports always contain an empty PIN.
+      settings: toPortableBackupSettings(state.settings),
       accounts: state.accounts,
       transactions: state.transactions,
       items: state.items,
@@ -1155,38 +1637,69 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   },
 
   restoreFromBackup: async (payload) => {
+    // The app lock belongs to this device, not to the backup file. Capture it
+    // before restored settings overwrite it and re-apply it after hydration.
+    const localLock = {
+      appLockEnabled: get().settings.appLockEnabled,
+      appLockPin: get().settings.appLockPin,
+      appLockPinHash: get().settings.appLockPinHash,
+      appLockPinSalt: get().settings.appLockPinSalt,
+      appLockFailedAttempts: get().settings.appLockFailedAttempts,
+      appLockLockedUntil: get().settings.appLockLockedUntil,
+    };
+
+    // Materialize inline photos before SQLite starts pointing at them.
+    const restoredItems = [];
+    for (const item of payload.items) {
+      let imageUri = item.imageUri || '';
+      if (item.imageBase64) {
+        const restoredUri = await restorePersistedItemImage(
+          item.imageBase64,
+          item.imageExtension
+        );
+        // The bundled photo is the portable truth. If it cannot be written,
+        // clear the stale source-device path instead of showing a broken image.
+        imageUri = restoredUri || '';
+      }
+      restoredItems.push({
+        ...item,
+        imageUri,
+        imageBase64: undefined,
+        imageExtension: undefined,
+      });
+    }
+
     // Cancel any existing scheduled notifications before overwriting database
     for (const existing of get().reminders) {
-      if (existing.notificationId) {
-        await cancelReminderNotification(existing.notificationId);
-      }
+      await cancelReminderNotification(existing.notificationId);
+      await cancelScheduledReminderPlan(existing.id);
     }
-    await dbRestoreBackup(payload);
+    await dbRestoreBackup({ ...payload, items: restoredItems });
     await get().hydrateFromDB();
 
-    // Reschedule active reminders if notifications are enabled
-    if (get().settings.notificationsEnabled) {
-      const hydratedReminders = get().reminders;
-      const repeatCount = get().settings.alarmRepeatCount || 1;
-      for (const rem of hydratedReminders) {
-        if (!rem.isCompleted) {
-          const notifId = await scheduleReminderNotification(rem, true, repeatCount);
-          if (notifId !== (rem.notificationId || '')) {
-            await dbUpdateReminder({ ...rem, notificationId: notifId });
-          }
-        }
-      }
-      const refreshed = await dbGetAllReminders();
-      set({ reminders: refreshed });
-    }
+    // Backups never carry credentials, so re-apply this device's lock state.
+    const reconciledSettings = applyLocalDeviceSettings(
+      get().settings,
+      localLock
+    );
+    set({ settings: reconciledSettings });
+    await dbSaveSettings(reconciledSettings);
+    configureAlertSpeech(
+      Boolean(reconciledSettings.speakAlerts),
+      reconciledSettings.alertVoice,
+      reconciledSettings.alertVoiceId
+    );
+
+    // Reminder notifications are already cancelled above and rescheduled by
+    // hydrateFromDB(), which cancels every pending notification first. Skipping
+    // a second pass here avoids two concurrent scheduling runs on one restore.
   },
 
   resetAllData: async () => {
     // Cancel any active scheduled notifications before resetting
     for (const existing of get().reminders) {
-      if (existing.notificationId) {
-        await cancelReminderNotification(existing.notificationId);
-      }
+      await cancelReminderNotification(existing.notificationId);
+      await cancelScheduledReminderPlan(existing.id);
     }
     await dbResetAllUserData();
     await get().hydrateFromDB();
@@ -1206,6 +1719,7 @@ export function calculateFinancialSummary(transactions: Transaction[]): {
   let totalExpense = 0;
 
   for (const t of transactions) {
+    if (t.toAccountId) continue; // Wallet transfers do not affect income/expense totals
     const amt = Number(t.amount) || 0;
     if (t.type === 'income') {
       totalIncome += amt;

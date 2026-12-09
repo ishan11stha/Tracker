@@ -1,5 +1,11 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Appearance,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { AlertTriangle, RotateCcw } from 'lucide-react-native';
 
 interface AppErrorBoundaryProps {
@@ -39,24 +45,43 @@ export class AppErrorBoundary extends React.Component<
       return this.props.children;
     }
 
+    const dark = Appearance.getColorScheme() === 'dark';
+    const ink = dark ? '#F4F2EA' : '#2B2F2C';
+    const body = dark ? '#A8ADA3' : '#454842';
+
     return (
-      <View style={styles.container}>
-        <View style={styles.iconBadge}>
-          <AlertTriangle size={28} color="#DC2626" />
+      <View
+        style={[
+          styles.container,
+          { backgroundColor: dark ? '#0E0F12' : '#F5F3EE' },
+        ]}
+      >
+        <View
+          style={[
+            styles.iconBadge,
+            { backgroundColor: dark ? '#2A1D1B' : '#F3E9E7' },
+          ]}
+        >
+          <AlertTriangle size={28} color={dark ? '#EB6F6A' : '#BD342D'} />
         </View>
-        <Text style={styles.title}>Something went wrong</Text>
-        <Text style={styles.message}>
+        <Text style={[styles.title, { color: ink }]}>Something went wrong</Text>
+        <Text style={[styles.message, { color: body }]}>
           VAULT could not draw this screen. Your saved records remain on this
           device. Try loading the interface again.
         </Text>
         <TouchableOpacity
           onPress={this.handleRetry}
-          style={styles.retryButton}
+          style={[
+            styles.retryButton,
+            { backgroundColor: dark ? '#F4F2EA' : '#2B2F2C' },
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Reload VAULT"
         >
-          <RotateCcw size={16} color="#FFFFFF" />
-          <Text style={styles.retryText}>Reload VAULT</Text>
+          <RotateCcw size={16} color={dark ? '#0E0F12' : '#FFFFFF'} />
+          <Text style={[styles.retryText, { color: dark ? '#0E0F12' : '#FFFFFF' }]}>
+            Reload VAULT
+          </Text>
         </TouchableOpacity>
       </View>
     );
@@ -69,7 +94,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 28,
-    backgroundColor: '#F5F6F8',
+    backgroundColor: '#F5F3EE',
   },
   iconBadge: {
     width: 64,
@@ -77,19 +102,19 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FEE2E2',
+    backgroundColor: '#F3E9E7',
     marginBottom: 16,
   },
   title: {
     fontSize: 22,
-    fontWeight: '800',
-    color: '#1E293B',
+    fontWeight: '600',
+    color: '#2B2F2C',
     textAlign: 'center',
   },
   message: {
     fontSize: 14,
     lineHeight: 21,
-    color: '#475569',
+    color: '#454842',
     textAlign: 'center',
     marginTop: 8,
     maxWidth: 380,
@@ -102,7 +127,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 14,
-    backgroundColor: '#0F3375',
+    backgroundColor: '#2B2F2C',
   },
   retryText: {
     color: '#FFFFFF',

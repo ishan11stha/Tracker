@@ -15,7 +15,7 @@ import {
   CheckCircle2,
   Mic,
   RotateCcw,
-  Sparkles,
+  CornerDownLeft,
   Square,
   X,
 } from 'lucide-react-native';
@@ -104,13 +104,13 @@ export function QuickActionMessageBox({
             ? ' • Sun–Fri'
             : '';
       return {
-        dot: '#EA580C',
+        dot: '#9E4234',
         text: `Reminder • ${parsed.title} • ${t}${recur}`,
       };
     }
     if (parsed.intent === 'activity') {
       return {
-        dot: '#7C3AED',
+        dot: '#854F1A',
         text: `Habit • ${parsed.title} (${parsed.numericValue || 1} ${parsed.unit || 'mins'})`,
       };
     }
@@ -119,7 +119,7 @@ export function QuickActionMessageBox({
         ? formatCurrency(parsed.amount, currency)
         : 'add amount';
       return {
-        dot: '#10B981',
+        dot: '#165E47',
         text: `Income • ${parsed.title} • ${amt}`,
       };
     }
@@ -127,7 +127,7 @@ export function QuickActionMessageBox({
       ? formatCurrency(parsed.amount, currency)
       : 'add amount';
     return {
-      dot: parsed.isItemAndExpense ? '#2563EB' : '#EF4444',
+      dot: parsed.isItemAndExpense ? '#24536E' : '#A9322C',
       text: `${parsed.isItemAndExpense ? 'Expense + Item' : 'Expense'} • ${parsed.title} • ${amt}`,
     };
   }, [inputVal, currency]);
@@ -320,12 +320,12 @@ export function QuickActionMessageBox({
             styles.feedbackBanner,
             feedback.isError
               ? {
-                  backgroundColor: isDark ? '#451A03' : '#FFFBEB',
-                  borderColor: isDark ? '#D97706' : '#FDE68A',
+                  backgroundColor: isDark ? '#2E241A' : '#F4F0E6',
+                  borderColor: isDark ? '#5A4632' : '#E6D6B0',
                 }
               : {
-                  backgroundColor: isDark ? '#064E3B' : '#ECFDF5',
-                  borderColor: isDark ? '#059669' : '#A7F3D0',
+                  backgroundColor: isDark ? '#1E2A22' : '#EDF2EE',
+                  borderColor: isDark ? '#435C4C' : '#CFE0D5',
                 },
           ]}
         >
@@ -333,13 +333,13 @@ export function QuickActionMessageBox({
             {feedback.isError ? (
               <AlertCircle
                 size={15}
-                color={isDark ? '#FBBF24' : '#B45309'}
+                color={isDark ? '#C4A46E' : '#7A5C38'}
                 style={{ marginRight: 6 }}
               />
             ) : (
               <CheckCircle2
                 size={15}
-                color={isDark ? '#34D399' : '#059669'}
+                color={isDark ? '#4CC38A' : '#1B6B4A'}
                 style={{ marginRight: 6 }}
               />
             )}
@@ -349,11 +349,11 @@ export function QuickActionMessageBox({
                 {
                   color: feedback.isError
                     ? isDark
-                      ? '#FEF3C7'
-                      : '#92400E'
+                      ? '#F4E8D8'
+                      : '#7A5C38'
                     : isDark
-                      ? '#ECFDF5'
-                      : '#065F46',
+                      ? '#EDF2EE'
+                      : '#35503F',
                 },
               ]}
               numberOfLines={2}
@@ -368,18 +368,18 @@ export function QuickActionMessageBox({
                 onPress={handleUndo}
                 style={[
                   styles.undoBtn,
-                  { backgroundColor: isDark ? '#047857' : '#D1FAE5' },
+                  { backgroundColor: isDark ? '#3F664F' : '#E6EFE8' },
                 ]}
               >
                 <RotateCcw
                   size={11}
-                  color={isDark ? '#FFFFFF' : '#047857'}
+                  color={isDark ? '#FFFFFF' : '#3F664F'}
                   style={{ marginRight: 4 }}
                 />
                 <Text
                   style={[
                     styles.undoBtnText,
-                    { color: isDark ? '#FFFFFF' : '#047857' },
+                    { color: isDark ? '#FFFFFF' : '#3F664F' },
                   ]}
                 >
                   Undo
@@ -401,7 +401,11 @@ export function QuickActionMessageBox({
           styles.inputRow,
           {
             backgroundColor: theme.card,
-            borderColor: isListening ? '#EF4444' : theme.border,
+            borderColor: isListening
+              ? isDark
+                ? '#EB6F6A'
+                : '#BD342D'
+              : theme.border,
           },
         ]}
       >
@@ -410,16 +414,24 @@ export function QuickActionMessageBox({
             styles.sparkleBadge,
             {
               backgroundColor: isListening
-                ? 'rgba(239, 68, 68, 0.14)'
+                ? 'rgba(224, 163, 154, 0.14)'
                 : isDark
-                  ? 'rgba(56, 189, 248, 0.16)'
-                  : '#F1F5F9',
+                  ? 'rgba(195, 216, 233, 0.16)'
+                  : '#ECE8DE',
             },
           ]}
         >
-          <Sparkles
+          <CornerDownLeft
             size={15}
-            color={isListening ? '#EF4444' : isDark ? '#38BDF8' : '#0F172A'}
+            color={
+              isListening
+                ? isDark
+                  ? '#EB6F6A'
+                  : '#BD342D'
+                : isDark
+                  ? '#A9C0D4'
+                  : '#1C1E1C'
+            }
           />
         </View>
 
@@ -434,7 +446,13 @@ export function QuickActionMessageBox({
               ? 'Listening... say "paid 12 for coffee" or "remind 7am"'
               : 'Type or speak: paid 12 for coffee, 5km run, remind 7am...'
           }
-          placeholderTextColor={isListening ? '#EF4444' : theme.textMuted}
+          placeholderTextColor={
+            isListening
+              ? isDark
+                ? '#EB6F6A'
+                : '#BD342D'
+              : theme.textMuted
+          }
           accessibilityLabel="Quick add command"
           returnKeyType="send"
           onSubmitEditing={() => handleSubmit()}
@@ -465,17 +483,17 @@ export function QuickActionMessageBox({
             styles.micButton,
             {
               backgroundColor: isListening
-                ? '#EF4444'
+                ? '#BD342D'
                 : isDark
-                  ? 'rgba(56, 189, 248, 0.14)'
-                  : '#F1F5F9',
+                  ? 'rgba(195, 216, 233, 0.14)'
+                  : '#ECE8DE',
             },
           ]}
         >
           {isListening ? (
             <Square size={12} color="#FFFFFF" fill="#FFFFFF" />
           ) : (
-            <Mic size={15} color={isDark ? '#38BDF8' : '#0F172A'} />
+            <Mic size={15} color={isDark ? '#A9C0D4' : '#1C1E1C'} />
           )}
         </TouchableOpacity>
 
@@ -492,21 +510,36 @@ export function QuickActionMessageBox({
               backgroundColor:
                 inputVal.trim().length > 0
                   ? isDark
-                    ? '#38BDF8'
-                    : '#0F172A'
+                    ? '#A9C0D4'
+                    : '#1C1E1C'
                   : isDark
-                    ? '#1E293B'
-                    : '#CBD5E1',
+                    ? '#2B2F2C'
+                    : '#D7D8D0',
             },
           ]}
         >
           {isProcessing ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator
+              size="small"
+              color={
+                inputVal.trim().length > 0
+                  ? isDark
+                    ? '#0E0F12'
+                    : '#FFFFFF'
+                  : theme.textMuted
+              }
+            />
           ) : (
             <ArrowUp
               size={15}
               color={
-                inputVal.trim().length > 0 && isDark ? '#0B0F19' : '#FFFFFF'
+                inputVal.trim().length > 0
+                  ? isDark
+                    ? '#0E0F12'
+                    : '#FFFFFF'
+                  : isDark
+                    ? '#7A7E76'
+                    : '#6C6F68'
               }
               strokeWidth={2.8}
             />
@@ -519,7 +552,7 @@ export function QuickActionMessageBox({
           style={[
             styles.previewPill,
             {
-              backgroundColor: isDark ? '#151F32' : '#F1F5F9',
+              backgroundColor: isDark ? '#16181D' : '#ECE8DE',
               borderColor: theme.border,
             },
           ]}
@@ -556,7 +589,7 @@ export function QuickActionMessageBox({
               style={{
                 paddingHorizontal: 9,
                 paddingVertical: 4,
-                borderRadius: 999,
+                borderRadius: 10,
                 backgroundColor: theme.surfaceContainerHigh,
                 borderWidth: 1,
                 borderColor: theme.border,
@@ -618,7 +651,7 @@ const styles = StyleSheet.create({
   },
   undoBtnText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   inputRow: {
     flexDirection: 'row',

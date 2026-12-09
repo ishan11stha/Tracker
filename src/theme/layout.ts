@@ -8,5 +8,5 @@ export const LAYOUT = {
   topPadding: 10,
   bottomPadding: 22,
   cardGap: 12,
-  heroRadius: 22,
+  heroRadius: 18,
 } as const;

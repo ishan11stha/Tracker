@@ -1,8 +1,19 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import { Platform, Vibration } from 'react-native';
 import { ReminderAlertMode, ReminderItem } from '../types';
 import { formatTimeString } from './nepaliDate';
-import { computeNextOccurrenceDate, getNPTTargetDate } from './dateRecurrence';
+import {
+  buildReminderOccurrenceDates,
+  computeNextOccurrenceDate,
+  getNPTTargetDate,
+} from './dateRecurrence';
+import {
+  AlertVoiceGender,
+  getPreferredAlertVoiceId,
+  isAlertSpeechEnabled,
+  speakAlert,
+} from './alertSpeech';
 
 export { computeNextOccurrenceDate, getNPTTargetDate };
 
@@ -12,7 +23,8 @@ function buildCleanNotificationContent(
     'id' | 'title' | 'description' | 'dateISO' | 'timeString' | 'priority' | 'alertMode'
   > & { recurrence?: ReminderItem['recurrence'] },
   alertMode: ReminderAlertMode,
-  safeCount: number
+  safeCount: number,
+  voiceGender: AlertVoiceGender = 'female'
 ) {
   const time12 = formatTimeString(reminder.timeString, '12h');
 
@@ -24,6 +36,10 @@ function buildCleanNotificationContent(
       priority: reminder.priority,
       alertMode,
       repeatCount: safeCount,
+      voiceGender,
+      speakAlerts: isAlertSpeechEnabled(),
+      voiceId: getPreferredAlertVoiceId() || '',
+      voiceText: [reminder.title, time12].filter(Boolean).join('. '),
       route: '/(tabs)/reminders',
     },
     sound: alertMode === 'vibrate' ? false : 'default',
@@ -46,7 +62,7 @@ export function buildVibrationPattern(repeatCount = 1): number[] {
   return pattern;
 }
 
-const SINGLE_BURST_VIBRATION = buildVibrationPattern(1);
+const SINGLE_BURST_VIBRATION = [0, 500, 180, 500];
 
 try {
   Notifications.setNotificationHandler({
@@ -55,8 +71,20 @@ try {
       const alertMode =
         (data.alertMode as ReminderAlertMode | undefined) || 'both';
 
-      // Android NotificationChannel already handles sound & vibration cleanly
-      // for each scheduled burst — do not double-vibrate via Vibration.vibrate().
+      // In standalone Android APK builds, VaultNotificationsService handles
+      // alarm vibration and voice read-aloud natively (even when locked/closed).
+      // In Expo Go, trigger JS speech and vibration directly on receipt.
+      if (Constants.appOwnership === 'expo') {
+        if (Platform.OS === 'android' && alertMode !== 'alarm') {
+          Vibration.vibrate(SINGLE_BURST_VIBRATION);
+        }
+        speakAlert(
+          notification.request.content.title || 'VAULT reminder',
+          notification.request.content.body || '',
+          String(data.reminderId || '')
+        );
+      }
+
       return {
         shouldPlaySound: alertMode !== 'vibrate',
         shouldSetBadge: true,
@@ -73,16 +101,19 @@ export function getNotificationChannelId(
   alertMode: ReminderAlertMode = 'both',
   _repeatCount = 1
 ): string {
-  if (alertMode === 'alarm') return 'vault-alarm-v4';
-  if (alertMode === 'vibrate') return 'vault-vibrate-v4';
-  return 'vault-alarm-vibrate-v4';
+  if (alertMode === 'alarm') return 'vault-alarm-v5';
+  if (alertMode === 'vibrate') return 'vault-vibrate-v5';
+  return 'vault-alarm-vibrate-v5';
 }
 
+let androidChannelsReady = false;
+
 export async function requestNotificationPermissions(
-  _repeatCount = 1
+  _repeatCount = 1,
+  allowPrompt = true
 ): Promise<boolean> {
   try {
-    if (Platform.OS === 'android') {
+    if (Platform.OS === 'android' && !androidChannelsReady) {
       const alarmAudioAttributes = {
         usage: Notifications.AndroidAudioUsage.ALARM,
         contentType: Notifications.AndroidAudioContentType.SONIFICATION,
@@ -92,35 +123,42 @@ export async function requestNotificationPermissions(
         },
       };
 
+      // Clean up older immutable channels so upgraded v5 vibration settings take effect.
       await Promise.all([
-        Notifications.setNotificationChannelAsync('vault-alarm-v4', {
+        Notifications.deleteNotificationChannelAsync('vault-alarm-v4').catch(() => {}),
+        Notifications.deleteNotificationChannelAsync('vault-vibrate-v4').catch(() => {}),
+        Notifications.deleteNotificationChannelAsync('vault-alarm-vibrate-v4').catch(() => {}),
+      ]);
+
+      await Promise.all([
+        Notifications.setNotificationChannelAsync('vault-alarm-v5', {
           name: 'VAULT Sound Alerts',
           importance: Notifications.AndroidImportance.MAX,
           enableVibrate: false,
-          lightColor: '#EA580C',
+          lightColor: '#E87E6B',
           sound: 'default',
           bypassDnd: true,
           lockscreenVisibility:
             Notifications.AndroidNotificationVisibility.PUBLIC,
           audioAttributes: alarmAudioAttributes,
         }),
-        Notifications.setNotificationChannelAsync('vault-vibrate-v4', {
-          name: 'VAULT Silent Reminders',
+        Notifications.setNotificationChannelAsync('vault-vibrate-v5', {
+          name: 'VAULT Vibrate Alerts',
           importance: Notifications.AndroidImportance.HIGH,
           enableVibrate: true,
           vibrationPattern: SINGLE_BURST_VIBRATION,
-          lightColor: '#EA580C',
+          lightColor: '#E87E6B',
           sound: null,
           bypassDnd: true,
           lockscreenVisibility:
             Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
-        Notifications.setNotificationChannelAsync('vault-alarm-vibrate-v4', {
+        Notifications.setNotificationChannelAsync('vault-alarm-vibrate-v5', {
           name: 'VAULT Reminders',
           importance: Notifications.AndroidImportance.MAX,
           enableVibrate: true,
           vibrationPattern: SINGLE_BURST_VIBRATION,
-          lightColor: '#EA580C',
+          lightColor: '#E87E6B',
           sound: 'default',
           bypassDnd: true,
           lockscreenVisibility:
@@ -128,16 +166,53 @@ export async function requestNotificationPermissions(
           audioAttributes: alarmAudioAttributes,
         }),
       ]);
+      androidChannelsReady = true;
     }
 
+    // Category actions are optional metadata. A failure here must never abort
+    // the permission request or stop reminders from scheduling.
     const { status: existingStatus } =
       await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
-    }
-    return finalStatus === 'granted';
+    if (existingStatus === 'granted') return true;
+    if (!allowPrompt) return false;
+    const { status } = await Notifications.requestPermissionsAsync();
+    return status === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+export async function getNotificationPermissionGranted(): Promise<boolean> {
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    return status === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Android 12+ can schedule inexact alarms even with notification permission.
+ * Android 14+ normally starts newly installed apps with exact-alarm access
+ * denied, so Settings surfaces this state instead of silently drifting late.
+ */
+export async function getExactAlarmPermissionStatus(): Promise<
+  'granted' | 'denied' | 'unavailable'
+> {
+  if (Platform.OS !== 'android') return 'granted';
+  try {
+    const result = await Notifications.getExactAlarmPermissionsAsync();
+    return result.granted ? 'granted' : 'denied';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export async function requestExactAlarmPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const result = await Notifications.requestExactAlarmPermissionsAsync();
+    return Boolean(result.granted);
   } catch {
     return false;
   }
@@ -155,71 +230,119 @@ export async function cancelAllScheduledReminderNotifications(): Promise<void> {
   }
 }
 
+export const MAX_REMINDER_TRIGGERS = 50;
+
 /**
- * Schedules `repeatCount` staggered Android alarm/vibrate alerts (spaced 5s apart).
- * Each burst rings once and vibrates once, so `1x` fires strictly 1 time,
- * `2x` fires strictly 2 times, `3x` fires strictly 3 times, etc.
+ * Cancels every alarm belonging to one reminder, including legacy IDs created
+ * by older app versions. Prefix matching avoids leaking alarms after an edit.
+ */
+export async function cancelScheduledReminderPlan(
+  reminderId: string
+): Promise<void> {
+  const prefix = `vault-rem-${reminderId}-`;
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      scheduled
+        .filter((request) => request.identifier.startsWith(prefix))
+        .map((request) =>
+          Notifications.cancelScheduledNotificationAsync(request.identifier).catch(
+            () => {}
+          )
+        )
+    );
+  } catch {
+    // A notification API failure must never block editing the reminder.
+  }
+}
+
+/**
+ * Schedules a rolling window of real NPT occurrences and `repeatCount` bursts
+ * for each occurrence. The window is deliberately finite because a killed
+ * Android app cannot run JavaScript to extend native repeating alarms, and
+ * DATE triggers let a completed occurrence be skipped safely.
  */
 export async function scheduleReminderNotification(
   reminder: ReminderItem,
   enabled = true,
-  repeatCount = 1
+  repeatCount = 1,
+  voiceGender: AlertVoiceGender = 'female',
+  allowPrompt = true,
+  maxTriggers = MAX_REMINDER_TRIGGERS,
+  useLocalTime = false
 ): Promise<string> {
-  if (!enabled || reminder.isCompleted) {
+  if (!enabled || (reminder.recurrence === 'none' && reminder.isCompleted)) {
     return '';
   }
 
   try {
-    const safeCount = Math.max(1, Math.min(10, Math.round(repeatCount)));
-    const hasPerm = await requestNotificationPermissions(safeCount);
+    const requestedCount = Math.max(
+      1,
+      Math.min(10, Math.round(repeatCount))
+    );
+    // The active reminder count can lower this below the user's repeat choice.
+    // In that case cap bursts per occurrence instead of exceeding Android's
+    // pending-alarm budget, which would make the whole plan fail.
+    const budget = Math.max(
+      1,
+      Math.min(MAX_REMINDER_TRIGGERS, Math.floor(maxTriggers))
+    );
+    const safeCount = Math.min(requestedCount, budget);
+    const hasPerm = await requestNotificationPermissions(
+      safeCount,
+      allowPrompt
+    );
     if (!hasPerm) return '';
+    const maxOccurrences = Math.max(1, Math.floor(budget / safeCount));
+    const occurrences = buildReminderOccurrenceDates(reminder, {
+      maxOccurrences,
+      useLocalTime,
+    });
 
-    if (reminder.notificationId) {
-      await cancelReminderNotification(reminder.notificationId);
-    }
-    // Cancel any deterministic burst slots for this reminder so duplicates can never stack
-    await Promise.all(
-      Array.from({ length: 10 }, (_, idx) =>
-        Notifications.cancelScheduledNotificationAsync(
-          `vault-rem-${reminder.id}-${idx}`
-        ).catch(() => {})
-      )
-    );
-
-    const triggerDate = computeNextOccurrenceDate(
-      reminder.dateISO,
-      reminder.timeString,
-      reminder.recurrence
-    );
-
-    if (!triggerDate) {
-      return '';
-    }
+    // Always cancel the old plan before scheduling so an edit can never leave
+    // yesterday's time ringing in the background. IDs are also cancelled one by
+    // one in case a device ignored a custom identifier prefix.
+    await cancelReminderNotification(reminder.notificationId);
+    await cancelScheduledReminderPlan(reminder.id);
+    if (occurrences.length === 0) return '';
 
     const alertMode: ReminderAlertMode = reminder.alertMode || 'both';
     const channelId =
       Platform.OS === 'android'
         ? getNotificationChannelId(alertMode, safeCount)
         : undefined;
-    const content = buildCleanNotificationContent(reminder, alertMode, safeCount);
+    const content = buildCleanNotificationContent(
+      reminder,
+      alertMode,
+      safeCount,
+      voiceGender
+    );
 
     const scheduledIds: string[] = [];
-    for (let i = 0; i < safeCount; i++) {
-      const burstDate = new Date(triggerDate.getTime() + i * 5000);
-      const id = await Notifications.scheduleNotificationAsync({
-        identifier: `vault-rem-${reminder.id}-${i}`,
-        content,
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: burstDate,
-          channelId,
-        },
-      });
-      if (id) scheduledIds.push(id);
+    for (let occurrenceIndex = 0; occurrenceIndex < occurrences.length; occurrenceIndex++) {
+      const occurrence = occurrences[occurrenceIndex];
+      for (let burstIndex = 0; burstIndex < safeCount; burstIndex++) {
+        const burstDate = new Date(occurrence.getTime() + burstIndex * 5000);
+        const id = await Notifications.scheduleNotificationAsync({
+          identifier: `vault-rem-${reminder.id}-o${occurrenceIndex}-b${burstIndex}`,
+          content,
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: burstDate,
+            channelId,
+            delivery: 'alarmClock',
+          },
+        });
+        if (id) scheduledIds.push(id);
+      }
     }
 
     return scheduledIds.join(',');
   } catch {
+    // A partial schedule is worse than none: clean it up before reporting
+    // failure so the UI can warn that this reminder has no active alarm.
+    await cancelScheduledReminderPlan(reminder.id);
+    await cancelReminderNotification(reminder.notificationId);
     return '';
   }
 }
@@ -232,7 +355,8 @@ export async function triggerImmediateReminderAlert(
     ReminderItem,
     'id' | 'title' | 'description' | 'dateISO' | 'timeString' | 'priority' | 'alertMode'
   >,
-  repeatCount = 1
+  repeatCount = 1,
+  voiceGender: AlertVoiceGender = 'female'
 ): Promise<void> {
   const safeCount = Math.max(1, Math.min(10, Math.round(repeatCount)));
   const alertMode: ReminderAlertMode = reminder.alertMode || 'both';
@@ -245,7 +369,12 @@ export async function triggerImmediateReminderAlert(
       Platform.OS === 'android'
         ? getNotificationChannelId(alertMode, safeCount)
         : undefined;
-    const content = buildCleanNotificationContent(reminder, alertMode, safeCount);
+    const content = buildCleanNotificationContent(
+      reminder,
+      alertMode,
+      safeCount,
+      voiceGender
+    );
 
     for (let i = 0; i < safeCount; i++) {
       await Notifications.scheduleNotificationAsync({

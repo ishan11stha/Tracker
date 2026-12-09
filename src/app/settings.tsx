@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  AppState,
+  Linking,
   ScrollView,
   StyleSheet,
   Switch,
@@ -10,8 +12,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import Constants from 'expo-constants';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Sharing from 'expo-sharing';
 import { File } from 'expo-file-system';
 import {
   ArrowLeft,
@@ -22,6 +26,7 @@ import {
   Download,
   EyeOff,
   FileSpreadsheet,
+  Fingerprint,
   Globe,
   Info,
   Lock,
@@ -40,11 +45,29 @@ import { useVaultStore } from '../store/useVaultStore';
 import { getThemeColors } from '../theme/colors';
 import { LAYOUT } from '../theme/layout';
 import {
+  attachItemImagesToBackup,
   exportVaultBackupJSON,
   exportVaultDataToCSV,
   parseAndValidateBackupJSON,
+  writePreRestoreSnapshot,
 } from '../utils/exportBackup';
-import { triggerImmediateReminderAlert } from '../utils/notifications';
+import {
+  getExactAlarmPermissionStatus,
+  getNotificationPermissionGranted,
+  requestExactAlarmPermission,
+  requestNotificationPermissions,
+  triggerImmediateReminderAlert,
+} from '../utils/notifications';
+import {
+  cycleAlertVoice,
+  getActiveAlertVoiceLabel,
+  previewAlertSpeech,
+} from '../utils/alertSpeech';
+import { createPinSalt, hashPin } from '../utils/appLock';
+import {
+  isBiometricAvailable,
+  promptBiometricUnlock,
+} from '../utils/biometricAuth';
 import { getNowInNPT } from '../utils/nepaliDate';
 import { CURRENCY_META, SUPPORTED_CURRENCIES } from '../utils/currency';
 
@@ -78,18 +101,192 @@ export default function SettingsScreen() {
 
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
   const [nameInput, setNameInput] = useState(settings.userName);
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileError, setProfileError] = useState('');
-  const [pinInput, setPinInput] = useState(settings.appLockPin || '');
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
   const [pinSaved, setPinSaved] = useState(false);
+  const [pinSaving, setPinSaving] = useState(false);
+  const [notifGranted, setNotifGranted] = useState<boolean | null>(null);
+  const [exactStatus, setExactStatus] = useState<
+    'granted' | 'denied' | 'unavailable'
+  >('unavailable');
+  const [activeVoiceLabel, setActiveVoiceLabel] = useState('Loading voice…');
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void isBiometricAvailable().then((ok) => {
+      if (active) setBiometricAvailable(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!settings.speakAlerts) return;
+    let active = true;
+    void getActiveAlertVoiceLabel().then((label) => {
+      if (active) setActiveVoiceLabel(label);
+    });
+    return () => {
+      active = false;
+    };
+  }, [settings.speakAlerts]);
+
+  const refreshPermissions = useCallback(async () => {
+    const [granted, exact] = await Promise.all([
+      getNotificationPermissionGranted(),
+      getExactAlarmPermissionStatus(),
+    ]);
+    setNotifGranted(granted);
+    setExactStatus(exact);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshPermissions();
+    }, [refreshPermissions])
+  );
+
+  // Returning from Android system settings does not re-focus the screen, so
+  // refresh the two permission badges when the app becomes active again.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshPermissions();
+    });
+    return () => sub.remove();
+  }, [refreshPermissions]);
 
   useEffect(() => {
     setNameInput(settings.userName);
   }, [settings.userName]);
 
-  const activeControlFill = isDark ? '#2563EB' : '#0F172A';
+  const activeControlFill = isDark ? '#24536E' : '#24536E';
+  const switchTrack = (onColor: string) => ({
+    false: isDark ? '#3A3F39' : '#D7D8D0',
+    true: onColor,
+  });
+  const switchThumb = (isOn: boolean) =>
+    isDark && isOn ? '#101211' : '#FFFFFF';
+
+  const hasSavedPin = Boolean(settings.appLockPinHash && settings.appLockPinSalt);
+
+  const handleRemovePin = () => {
+    Alert.alert(
+      'Remove 4-Digit PIN',
+      'This will disable App Lock and remove your saved PIN from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove PIN',
+          style: 'destructive',
+          onPress: () => {
+            setPinInput('');
+            setPinConfirm('');
+            void updateSettings({
+              appLockEnabled: false,
+              appLockPin: '',
+              appLockPinHash: '',
+              appLockPinSalt: '',
+              appLockFailedAttempts: 0,
+              appLockLockedUntil: '',
+            });
+          },
+        },
+      ]
+    );
+  };
+
+  const saveAppLockPin = async (enableLock = true): Promise<boolean> => {
+    if (!/^\d{4}$/.test(pinInput)) {
+      Alert.alert('Invalid PIN', 'PIN must be exactly 4 digits.');
+      return false;
+    }
+    if (pinInput !== pinConfirm) {
+      Alert.alert(
+        'PINs Do Not Match',
+        'Re-enter the same 4-digit PIN in both fields before saving.'
+      );
+      return false;
+    }
+    setPinSaving(true);
+    try {
+      const salt = createPinSalt();
+      const hash = await hashPin(pinInput, salt);
+      const saved = await updateSettings({
+        appLockPin: '',
+        appLockPinHash: hash,
+        appLockPinSalt: salt,
+        appLockFailedAttempts: 0,
+        appLockLockedUntil: '',
+        appLockEnabled: enableLock,
+      });
+      if (!saved) return false;
+      setPinInput('');
+      setPinConfirm('');
+      setPinSaved(true);
+      setTimeout(() => setPinSaved(false), 2000);
+      return true;
+    } catch {
+      Alert.alert(
+        'Could Not Secure PIN',
+        'VAULT could not hash the PIN on this device. The lock was not changed.'
+      );
+      return false;
+    } finally {
+      setPinSaving(false);
+    }
+  };
+
+  const handleNotificationsToggle = async (enabled: boolean) => {
+    if (!enabled) {
+      await updateSettings({ notificationsEnabled: false });
+      return;
+    }
+
+    const granted = await requestNotificationPermissions(
+      settings.alarmRepeatCount || 1
+    );
+    setNotifGranted(granted);
+    if (!granted) {
+      Alert.alert(
+        'Notifications are blocked',
+        'Android is blocking VAULT alerts, so reminders will not ring. Allow notifications and “Alarms & reminders” in system settings, then try again.',
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Open settings', onPress: () => void Linking.openSettings() },
+        ]
+      );
+      return;
+    }
+
+    const saved = await updateSettings({ notificationsEnabled: true });
+    if (!saved) return;
+    const exact = await getExactAlarmPermissionStatus();
+    setExactStatus(exact);
+    if (exact === 'denied') {
+      Alert.alert(
+        'Allow exact alarms for on-time reminders',
+        'Android 14+ blocks exact alarms until you allow “Alarms & reminders”. Without it, reminders can arrive late.',
+        [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Allow',
+            onPress: () => {
+              void requestExactAlarmPermission().then(() =>
+                refreshPermissions()
+              );
+            },
+          },
+        ]
+      );
+    }
+  };
 
   const handleSaveProfile = async () => {
     if (!nameInput.trim()) {
@@ -124,12 +321,23 @@ export default function SettingsScreen() {
 
   const handleBackupJSON = async () => {
     try {
-      const payload = getFullBackupPayload();
-      const uri = await exportVaultBackupJSON(payload);
+      const withImages = await attachItemImagesToBackup(
+        getFullBackupPayload()
+      );
+      const uri = await exportVaultBackupJSON(withImages.payload);
       await updateSettings({ lastBackupAt: new Date().toISOString() });
+      const { included, skipped } = withImages.stats;
+      const photoNote =
+        included > 0 || skipped > 0
+          ? '\n\nPhotos included: ' +
+            included +
+            (skipped > 0
+              ? ' · skipped (too large or unreadable): ' + skipped
+              : '')
+          : '';
       Alert.alert(
         'Backup Created',
-        `Full SQLite JSON backup saved:\n${uri}`
+        'Full JSON backup saved:\n' + uri + photoNote
       );
     } catch (err) {
       Alert.alert(
@@ -141,18 +349,18 @@ export default function SettingsScreen() {
 
   const lastBackupMeta = (() => {
     if (!settings.lastBackupAt) {
-      return { label: 'Not backed up yet', isStale: true };
+      return { label: 'No backup or export yet', isStale: true };
     }
     const ts = Date.parse(settings.lastBackupAt);
     if (Number.isNaN(ts)) {
-      return { label: 'Not backed up yet', isStale: true };
+      return { label: 'No backup or export yet', isStale: true };
     }
     const diffDays = Math.max(0, Math.floor((Date.now() - ts) / 86_400_000));
-    if (diffDays === 0) return { label: 'Last backup: Today', isStale: false };
+    if (diffDays === 0) return { label: 'Last backup/export: Today', isStale: false };
     if (diffDays === 1)
-      return { label: 'Last backup: Yesterday', isStale: false };
+      return { label: 'Last backup/export: Yesterday', isStale: false };
     return {
-      label: `Last backup: ${diffDays} days ago`,
+      label: `Last backup/export: ${diffDays} days ago`,
       isStale: diffDays >= 14,
     };
   })();
@@ -166,10 +374,16 @@ export default function SettingsScreen() {
       if (res.canceled || !res.assets?.[0]?.uri) return;
 
       const pickedFile = new File(res.assets[0].uri);
-      if (pickedFile.size > 25 * 1024 * 1024) {
+      if (
+        typeof pickedFile.size === 'number' &&
+        pickedFile.size > 25 * 1024 * 1024
+      ) {
         throw new Error('Backup files larger than 25 MB are not supported.');
       }
       const content = await pickedFile.text();
+      if (content.length > 25 * 1024 * 1024) {
+        throw new Error('Backup files larger than 25 MB are not supported.');
+      }
       const validatedPayload = parseAndValidateBackupJSON(content);
 
       Alert.alert(
@@ -184,11 +398,38 @@ export default function SettingsScreen() {
             style: 'default',
             onPress: async () => {
               try {
+                // Snapshot the current data first so an accidental restore can
+                // still be recovered by sharing the safety copy.
+                let safetyUri = '';
+                try {
+                  safetyUri = await writePreRestoreSnapshot(
+                    getFullBackupPayload()
+                  );
+                } catch {
+                  safetyUri = '';
+                }
+
                 await restoreFromBackup(validatedPayload);
                 setNameInput(validatedPayload.settings.userName);
                 Alert.alert(
                   'Restore Complete',
-                  'All records restored to SQLite.'
+                  safetyUri
+                    ? 'All records restored. A safety copy of your previous data was saved before restoring.'
+                    : 'All records restored to SQLite.',
+                  safetyUri
+                    ? [
+                        { text: 'Done', style: 'cancel' },
+                        {
+                          text: 'Save Safety Copy',
+                          onPress: () => {
+                            void Sharing.shareAsync(safetyUri, {
+                              mimeType: 'application/json',
+                              dialogTitle: 'Save pre-restore VAULT snapshot',
+                            }).catch(() => {});
+                          },
+                        },
+                      ]
+                    : undefined
                 );
               } catch (err) {
                 Alert.alert(
@@ -239,7 +480,7 @@ export default function SettingsScreen() {
     <SafeAreaView
       style={[
         styles.safeArea,
-        { backgroundColor: isDark ? '#0B0F19' : '#F8FAFC' },
+        { backgroundColor: isDark ? '#101211' : '#F3F1EA' },
       ]}
       edges={['top']}
     >
@@ -259,14 +500,17 @@ export default function SettingsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <ArrowLeft size={20} color={theme.textPrimary} />
+            <ArrowLeft size={20} color={isDark ? '#63C29B' : '#165E47'} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={[styles.screenTitle, { color: theme.textPrimary }]}>
               Settings & Data Control
             </Text>
             <Text
-              style={[styles.screenSubtitle, { color: theme.textSecondary }]}
+              style={[
+                styles.screenSubtitle,
+                { color: isDark ? '#63C29B' : '#165E47' },
+              ]}
             >
               सेटिङ्स, भाषा, पात्रो र डाटा ब्याकअप
             </Text>
@@ -304,12 +548,14 @@ export default function SettingsScreen() {
               {
                 backgroundColor: theme.inputBg,
                 color: theme.textPrimary,
-                borderColor: profileError ? '#DC2626' : theme.border,
+                borderColor: profileError ? '#A9322C' : theme.border,
               },
             ]}
           />
           {profileError ? (
-            <Text style={styles.profileError}>{profileError}</Text>
+            <Text style={[styles.profileError, { color: theme.expense }]}>
+            {profileError}
+          </Text>
           ) : null}
 
           <TouchableOpacity
@@ -319,7 +565,7 @@ export default function SettingsScreen() {
             style={[
               styles.saveProfileBtn,
               {
-                backgroundColor: profileSaved ? '#16A34A' : activeControlFill,
+                backgroundColor: profileSaved ? '#165E47' : activeControlFill,
               },
             ]}
           >
@@ -330,7 +576,7 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* 2. Nepali Calendar, Time & Language Preferences */}
+        {/* 2. Region, Calendar & Time Preferences */}
         <View
           style={[
             styles.card,
@@ -338,9 +584,9 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.cardTitleRow}>
-            <Calendar size={18} color="#DC2626" />
+            <Calendar size={18} color={isDark ? '#74B0D1' : '#24536E'} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
-              Nepali Date, Time & Language
+              Region, Calendar & Time
             </Text>
           </View>
 
@@ -385,43 +631,12 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          {/* Primary Calendar Display: BS / AD */}
+          {/* Primary Calendar Display: AD / BS */}
           <View style={styles.settingBlock}>
             <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
-              Preferred Date System (पात्रो प्रणाली)
+              Calendar System
             </Text>
             <View style={styles.SegmentRow}>
-              <TouchableOpacity
-                onPress={() => updateSettings({ preferredCalendar: 'BS' })}
-                style={[
-                  styles.segmentBtn,
-                  {
-                    backgroundColor:
-                      settings.preferredCalendar === 'BS'
-                        ? activeControlFill
-                        : theme.inputBg,
-                    borderColor:
-                      settings.preferredCalendar === 'BS'
-                        ? activeControlFill
-                        : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentBtnText,
-                    {
-                      color:
-                        settings.preferredCalendar === 'BS'
-                          ? '#FFFFFF'
-                          : theme.textPrimary,
-                    },
-                  ]}
-                >
-                  बिक्रम सम्बत् (BS)
-                </Text>
-              </TouchableOpacity>
-
               <TouchableOpacity
                 onPress={() => updateSettings({ preferredCalendar: 'AD' })}
                 style={[
@@ -452,29 +667,18 @@ export default function SettingsScreen() {
                   Gregorian (AD)
                 </Text>
               </TouchableOpacity>
-            </View>
-          </View>
 
-          {/* Language Preference: Nepali / English */}
-          <View style={styles.settingBlock}>
-            <View style={styles.inlineIconLabel}>
-              <Globe size={15} color={theme.textSecondary} />
-              <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
-                Language Preference (भाषा)
-              </Text>
-            </View>
-            <View style={styles.SegmentRow}>
               <TouchableOpacity
-                onPress={() => updateSettings({ language: 'ne' })}
+                onPress={() => updateSettings({ preferredCalendar: 'BS' })}
                 style={[
                   styles.segmentBtn,
                   {
                     backgroundColor:
-                      settings.language === 'ne'
+                      settings.preferredCalendar === 'BS'
                         ? activeControlFill
                         : theme.inputBg,
                     borderColor:
-                      settings.language === 'ne'
+                      settings.preferredCalendar === 'BS'
                         ? activeControlFill
                         : theme.border,
                   },
@@ -485,16 +689,39 @@ export default function SettingsScreen() {
                     styles.segmentBtnText,
                     {
                       color:
-                        settings.language === 'ne'
+                        settings.preferredCalendar === 'BS'
                           ? '#FFFFFF'
                           : theme.textPrimary,
                     },
                   ]}
                 >
-                  नेपाली (Nepali)
+                  Bikram Sambat (BS)
                 </Text>
               </TouchableOpacity>
+            </View>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                color: theme.textMuted,
+                marginTop: 7,
+              }}
+            >
+              {settings.preferredCalendar === 'BS'
+                ? 'Active timezone: Nepal Standard Time (UTC+05:45).'
+                : 'Active timezone: Device local time.'}
+            </Text>
+          </View>
 
+          {/* Date Format Language: English / Nepali */}
+          <View style={styles.settingBlock}>
+            <View style={styles.inlineIconLabel}>
+              <Globe size={15} color={theme.textSecondary} />
+              <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
+                Date Format Language
+              </Text>
+            </View>
+            <View style={styles.SegmentRow}>
               <TouchableOpacity
                 onPress={() => updateSettings({ language: 'en' })}
                 style={[
@@ -525,15 +752,56 @@ export default function SettingsScreen() {
                   English
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => updateSettings({ language: 'ne' })}
+                style={[
+                  styles.segmentBtn,
+                  {
+                    backgroundColor:
+                      settings.language === 'ne'
+                        ? activeControlFill
+                        : theme.inputBg,
+                    borderColor:
+                      settings.language === 'ne'
+                        ? activeControlFill
+                        : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segmentBtnText,
+                    {
+                      color:
+                        settings.language === 'ne'
+                          ? '#FFFFFF'
+                          : theme.textPrimary,
+                    },
+                  ]}
+                >
+                  नेपाली (Nepali)
+                </Text>
+              </TouchableOpacity>
             </View>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                color: theme.textMuted,
+                marginTop: 7,
+              }}
+            >
+              Sets script for calendar and date labels. App menus stay in English.
+            </Text>
           </View>
 
-          {/* Time Format: 12-hour / 24-hour NPT */}
+          {/* Clock Format: 12-hour / 24-hour */}
           <View style={styles.settingBlock}>
             <View style={styles.inlineIconLabel}>
               <Clock size={15} color={theme.textSecondary} />
               <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
-                Nepal Standard Time Format (Asia/Kathmandu)
+                Clock Format
               </Text>
             </View>
             <View style={styles.SegmentRow}>
@@ -564,7 +832,7 @@ export default function SettingsScreen() {
                     },
                   ]}
                 >
-                  12-Hour (11:06 AM NPT)
+                  12-Hour (AM/PM)
                 </Text>
               </TouchableOpacity>
 
@@ -595,7 +863,7 @@ export default function SettingsScreen() {
                     },
                   ]}
                 >
-                  24-Hour (23:06 NPT)
+                  24-Hour (00:00)
                 </Text>
               </TouchableOpacity>
             </View>
@@ -610,7 +878,7 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.cardTitleRow}>
-            <Wallet size={18} color="#16A34A" />
+            <Wallet size={18} color={isDark ? '#63C29B' : '#165E47'} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
               Appearance & Alerts
             </Text>
@@ -625,11 +893,11 @@ export default function SettingsScreen() {
           >
             <View style={styles.inlineIconLabel}>
               {isDark ? (
-                <Moon size={18} color="#A78BFA" />
+                <Moon size={18} color="#E0A967" />
               ) : (
-                <Sun size={18} color="#D97706" />
+                <Sun size={18} color="#80603A" />
               )}
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text
                   style={[styles.settingLabel, { color: theme.textPrimary }]}
                 >
@@ -647,7 +915,8 @@ export default function SettingsScreen() {
               onValueChange={(val) => {
                 void updateSettings({ theme: val ? 'dark' : 'light' });
               }}
-              trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+              trackColor={switchTrack(isDark ? '#63C29B' : '#165E47')}
+              thumbColor={switchThumb(isDark)}
             />
           </View>
 
@@ -659,8 +928,8 @@ export default function SettingsScreen() {
             ]}
           >
             <View style={styles.inlineIconLabel}>
-              <EyeOff size={18} color="#0F3375" />
-              <View>
+              <EyeOff size={18} color={isDark ? '#74B0D1' : '#24536E'} />
+              <View style={{ flex: 1 }}>
                 <Text
                   style={[styles.settingLabel, { color: theme.textPrimary }]}
                 >
@@ -678,7 +947,10 @@ export default function SettingsScreen() {
               onValueChange={(val) => {
                 void updateSettings({ privateMode: val });
               }}
-              trackColor={{ false: '#CBD5E1', true: '#0F3375' }}
+              trackColor={switchTrack(
+                isDark ? '#74B0D1' : '#24536E'
+              )}
+              thumbColor={switchThumb(Boolean(settings.privateMode))}
             />
           </View>
 
@@ -690,8 +962,8 @@ export default function SettingsScreen() {
             ]}
           >
             <View style={styles.inlineIconLabel}>
-              <Bell size={18} color="#EA580C" />
-              <View>
+              <Bell size={18} color={isDark ? '#E48978' : '#9E4234'} />
+              <View style={{ flex: 1 }}>
                 <Text
                   style={[styles.settingLabel, { color: theme.textPrimary }]}
                 >
@@ -700,18 +972,204 @@ export default function SettingsScreen() {
                 <Text
                   style={[styles.settingHint, { color: theme.textSecondary }]}
                 >
-                  Trigger reminders according to Nepal Time (NPT)
+                  Trigger reminders according to{' '}
+                  {settings.preferredCalendar === 'BS'
+                    ? 'Nepal Time (NPT)'
+                    : 'your local device time'}
+                  . Android 14+: allow “Alarms & reminders” for on-time alerts.
                 </Text>
               </View>
             </View>
             <Switch
               value={settings.notificationsEnabled}
               onValueChange={(val) => {
-                void updateSettings({ notificationsEnabled: val });
+                void handleNotificationsToggle(val);
               }}
-              trackColor={{ false: '#CBD5E1', true: '#EA580C' }}
+              trackColor={switchTrack(
+                isDark ? '#E48978' : '#9E4234'
+              )}
+              thumbColor={switchThumb(settings.notificationsEnabled)}
             />
           </View>
+
+          {settings.notificationsEnabled ? (
+            <View
+              style={{
+                paddingLeft: 30,
+                paddingRight: 4,
+                paddingBottom: 8,
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: '600',
+                  color:
+                    notifGranted === false || exactStatus === 'denied'
+                      ? isDark
+                        ? '#E48978'
+                        : '#8A4B2A'
+                      : theme.textMuted,
+                }}
+              >
+                {notifGranted === false
+                  ? 'Notification permission is blocked in Android settings.'
+                  : exactStatus === 'denied'
+                    ? 'Exact alarms are off. Reminders may arrive a few minutes late.'
+                    : exactStatus === 'granted'
+                      ? 'Notifications and exact alarms are allowed.'
+                      : 'Notification permission is allowed.'}
+              </Text>
+              {notifGranted === false ? (
+                <TouchableOpacity
+                  onPress={() => void Linking.openSettings()}
+                  style={{ alignSelf: 'flex-start', paddingVertical: 4 }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: activeControlFill,
+                      textDecorationLine: 'underline',
+                    }}
+                  >
+                    Open Android notification settings
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              {exactStatus === 'denied' ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    void requestExactAlarmPermission().then(() =>
+                      refreshPermissions()
+                    );
+                  }}
+                  style={{
+                    alignSelf: 'flex-start',
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                    backgroundColor: activeControlFill,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: '#FFFFFF',
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  >
+                    Allow exact alarms
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Speak Alerts Aloud */}
+          <View
+            style={[styles.switchRow, { borderTopColor: theme.divider }]}
+          >
+            <View style={styles.inlineIconLabel}>
+              <Volume2 size={18} color={isDark ? '#E0A967' : '#854F1A'} />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[styles.settingLabel, { color: theme.textPrimary }]}
+                >
+                  Read Alerts Aloud (Voice)
+                </Text>
+                <Text
+                  style={[styles.settingHint, { color: theme.textSecondary }]}
+                >
+                  Automatically reads reminders aloud when they fire — even when your phone is locked or VAULT is closed.
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={Boolean(settings.speakAlerts)}
+              onValueChange={(val) => {
+                void updateSettings({ speakAlerts: val });
+              }}
+              trackColor={switchTrack(
+                isDark ? '#E0A967' : '#854F1A'
+              )}
+              thumbColor={switchThumb(Boolean(settings.speakAlerts))}
+            />
+          </View>
+          {settings.speakAlerts ? (
+            <View
+              style={{
+                marginBottom: 8,
+                paddingLeft: 30,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text style={[styles.settingHint, { color: theme.textMuted }]}>
+                {activeVoiceLabel}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <TouchableOpacity
+                  onPress={() => {
+                    void cycleAlertVoice(
+                      'VAULT reminder. It is time for your scheduled task.'
+                    ).then(({ label, voiceId }) => {
+                      setActiveVoiceLabel(label);
+                      if (voiceId) {
+                        void updateSettings({ alertVoiceId: voiceId });
+                      }
+                    });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Switch alert voice"
+                  style={{
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                    minHeight: 36,
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: theme.textSecondary,
+                    }}
+                  >
+                    Switch
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() =>
+                    void previewAlertSpeech(
+                      'VAULT reminder. It is time for your scheduled task.'
+                    )
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel="Preview alert voice"
+                  style={{
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                    minHeight: 36,
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: isDark ? '#E0A967' : '#854F1A',
+                    }}
+                  >
+                    Preview
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
 
           {/* Alarm Sound & Vibrate Repeat Count (How Many Times) */}
           <View
@@ -727,7 +1185,7 @@ export default function SettingsScreen() {
             ]}
           >
             <View style={styles.inlineIconLabel}>
-              <Volume2 size={15} color="#EA580C" />
+              <Volume2 size={15} color={isDark ? '#E48978' : '#9E4234'} />
               <Text style={[styles.settingLabel, { color: theme.textPrimary, marginBottom: 0 }]}>
                 Alarm Sound & Vibrate Repeat (How Many Times)
               </Text>
@@ -748,18 +1206,35 @@ export default function SettingsScreen() {
                   <TouchableOpacity
                     key={cnt}
                     onPress={() => updateSettings({ alarmRepeatCount: cnt })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${cnt} ${cnt === 1 ? 'time' : 'times'}`}
+                    accessibilityState={{ selected: active }}
                     style={[
                       styles.segmentBtn,
                       {
-                        backgroundColor: active ? '#EA580C' : theme.inputBg,
-                        borderColor: active ? '#EA580C' : theme.border,
+                        backgroundColor: active
+                          ? isDark
+                            ? '#E48978'
+                            : '#9E4234'
+                          : theme.inputBg,
+                        borderColor: active
+                          ? isDark
+                            ? '#E48978'
+                            : '#9E4234'
+                          : theme.border,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.segmentBtnText,
-                        { color: active ? '#FFFFFF' : theme.textPrimary },
+                        {
+                          color: active
+                            ? isDark
+                              ? '#1C1E1C'
+                              : '#FFFFFF'
+                            : theme.textPrimary,
+                        },
                       ]}
                     >
                       {cnt}x
@@ -783,21 +1258,27 @@ export default function SettingsScreen() {
                     priority: 'High',
                     alertMode: 'both',
                   },
-                  repeatCount
+                  repeatCount,
+                  settings.alertVoice
                 );
               }}
               style={[
                 styles.testAlertBtn,
                 {
                   backgroundColor: isDark
-                    ? 'rgba(234, 88, 12, 0.16)'
-                    : '#FFF7ED',
-                  borderColor: isDark ? 'rgba(234, 88, 12, 0.4)' : '#FED7AA',
+                    ? 'rgba(232, 200, 178, 0.16)'
+                    : '#F2E4D9',
+                  borderColor: isDark ? 'rgba(232, 200, 178, 0.4)' : '#E2C8B7',
                 },
               ]}
             >
-              <Volume2 size={15} color="#EA580C" />
-              <Text style={styles.testAlertBtnText}>
+              <Volume2 size={15} color={isDark ? '#E48978' : '#9E4234'} />
+              <Text
+                style={[
+                  styles.testAlertBtnText,
+                  { color: isDark ? '#E48978' : '#9E4234' },
+                ]}
+              >
                 Test Alarm & Vibrate ({settings.alarmRepeatCount || 1}x)
               </Text>
             </TouchableOpacity>
@@ -812,7 +1293,7 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.cardTitleRow}>
-            <ShieldCheck size={18} color="#2563EB" />
+            <ShieldCheck size={18} color={isDark ? '#74B0D1' : '#24536E'} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
               SQLite Database, CSV Export & Backup
             </Text>
@@ -831,17 +1312,17 @@ export default function SettingsScreen() {
                 backgroundColor: lastBackupMeta.isStale
                   ? isDark
                     ? 'rgba(245, 158, 11, 0.14)'
-                    : '#FFFBEB'
+                    : '#F4F0E6'
                   : isDark
-                    ? 'rgba(16, 185, 129, 0.14)'
-                    : '#ECFDF5',
+                    ? 'rgba(201, 227, 210, 0.14)'
+                    : '#EDF2EE',
                 borderColor: lastBackupMeta.isStale
                   ? isDark
                     ? 'rgba(245, 158, 11, 0.35)'
-                    : '#FDE68A'
+                    : '#E6D6B0'
                   : isDark
-                    ? 'rgba(16, 185, 129, 0.35)'
-                    : '#A7F3D0',
+                    ? 'rgba(201, 227, 210, 0.35)'
+                    : '#CFE0D5',
               },
             ]}
           >
@@ -851,11 +1332,11 @@ export default function SettingsScreen() {
                 {
                   color: lastBackupMeta.isStale
                     ? isDark
-                      ? '#FBBF24'
-                      : '#B45309'
+                      ? '#C4A46E'
+                      : '#7A5C38'
                     : isDark
-                      ? '#34D399'
-                      : '#047857',
+                      ? '#63C29B'
+                      : '#3F664F',
                 },
               ]}
             >
@@ -870,20 +1351,20 @@ export default function SettingsScreen() {
               {
                 backgroundColor: isDark
                   ? 'rgba(22, 163, 74, 0.16)'
-                  : '#E8F5E9',
-                borderColor: isDark ? 'rgba(22, 163, 74, 0.4)' : '#BBF7D0',
+                  : '#EDF1EC',
+                borderColor: isDark ? 'rgba(22, 163, 74, 0.4)' : '#CFE0D5',
               },
             ]}
           >
             <FileSpreadsheet
               size={18}
-              color={isDark ? '#4ADE80' : '#16A34A'}
+              color={isDark ? '#A3C9B1' : '#165E47'}
             />
             <View style={{ flex: 1 }}>
               <Text
                 style={[
                   styles.dataActionTitle,
-                  { color: isDark ? '#86EFAC' : '#14532D' },
+                  { color: isDark ? '#CFE0D5' : '#2F4A3B' },
                 ]}
               >
                 Export All Records to CSV
@@ -891,7 +1372,7 @@ export default function SettingsScreen() {
               <Text
                 style={[
                   styles.dataActionSub,
-                  { color: isDark ? '#A7F3D0' : '#166534' },
+                  { color: isDark ? '#CFE0D5' : '#2F4A3B' },
                 ]}
               >
                 Includes both Bikram Sambat (BS) and Gregorian (AD) dates
@@ -905,18 +1386,18 @@ export default function SettingsScreen() {
               styles.dataActionBtn,
               {
                 backgroundColor: isDark
-                  ? 'rgba(37, 99, 235, 0.16)'
-                  : '#E8F1FC',
-                borderColor: isDark ? 'rgba(37, 99, 235, 0.4)' : '#BFDBFE',
+                  ? 'rgba(195, 216, 233, 0.16)'
+                  : '#ECF0F4',
+                borderColor: isDark ? 'rgba(195, 216, 233, 0.4)' : '#D3DEE9',
               },
             ]}
           >
-            <Download size={18} color={isDark ? '#60A5FA' : '#2563EB'} />
+            <Download size={18} color={isDark ? '#74B0D1' : '#24536E'} />
             <View style={{ flex: 1 }}>
               <Text
                 style={[
                   styles.dataActionTitle,
-                  { color: isDark ? '#93C5FD' : '#1E3A8A' },
+                  { color: isDark ? '#C3D2DF' : '#24536E' },
                 ]}
               >
                 Create Full Database Backup (JSON)
@@ -924,7 +1405,7 @@ export default function SettingsScreen() {
               <Text
                 style={[
                   styles.dataActionSub,
-                  { color: isDark ? '#BFDBFE' : '#1D4ED8' },
+                  { color: isDark ? '#D3DEE9' : '#40597A' },
                 ]}
               >
                 Save or share your complete offline VAULT snapshot
@@ -938,18 +1419,18 @@ export default function SettingsScreen() {
               styles.dataActionBtn,
               {
                 backgroundColor: isDark
-                  ? 'rgba(234, 88, 12, 0.16)'
-                  : '#FFF0E6',
-                borderColor: isDark ? 'rgba(234, 88, 12, 0.4)' : '#FED7AA',
+                  ? 'rgba(232, 200, 178, 0.16)'
+                  : '#F2EAE4',
+                borderColor: isDark ? 'rgba(232, 200, 178, 0.4)' : '#E4D2C5',
               },
             ]}
           >
-            <Upload size={18} color={isDark ? '#FB923C' : '#EA580C'} />
+            <Upload size={18} color={isDark ? '#E48978' : '#9E4234'} />
             <View style={{ flex: 1 }}>
               <Text
                 style={[
                   styles.dataActionTitle,
-                  { color: isDark ? '#FDBA74' : '#7C2D12' },
+                  { color: isDark ? '#E4D2C5' : '#68432F' },
                 ]}
               >
                 Restore from Backup File
@@ -957,7 +1438,7 @@ export default function SettingsScreen() {
               <Text
                 style={[
                   styles.dataActionSub,
-                  { color: isDark ? '#FED7AA' : '#9A3412' },
+                  { color: isDark ? '#E4D2C5' : '#68432F' },
                 ]}
               >
                 Import a previously exported VAULT JSON backup
@@ -973,11 +1454,46 @@ export default function SettingsScreen() {
             { backgroundColor: theme.card, borderColor: theme.border },
           ]}
         >
-          <View style={styles.cardTitleRow}>
-            <Lock size={18} color={isDark ? '#60A5FA' : '#1D4ED8'} />
-            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
-              Security & Interface
-            </Text>
+          <View
+            style={[
+              styles.cardTitleRow,
+              { justifyContent: 'space-between' },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Lock size={18} color={isDark ? '#74B0D1' : '#24536E'} />
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                Security & Interface
+              </Text>
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: 999,
+                backgroundColor:
+                  settings.appLockEnabled && hasSavedPin
+                    ? theme.incomeBg
+                    : theme.surfaceContainerHigh,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color:
+                    settings.appLockEnabled && hasSavedPin
+                      ? theme.income
+                      : theme.textMuted,
+                }}
+              >
+                {settings.appLockEnabled && hasSavedPin
+                  ? 'PIN Active'
+                  : hasSavedPin
+                    ? 'PIN Paused'
+                    : 'No PIN'}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.settingBlock}>
@@ -996,24 +1512,35 @@ export default function SettingsScreen() {
                   4-Digit PIN App Lock
                 </Text>
                 <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
-                  Require PIN when opening or resuming VAULT
+                  Locks on launch & after 15s in background
                 </Text>
               </View>
               <Switch
                 value={Boolean(settings.appLockEnabled)}
                 onValueChange={(val) => {
-                  if (val && !/^\d{4}$/.test(pinInput)) {
+                  if (!val) {
+                    void updateSettings({
+                      appLockEnabled: false,
+                      appLockFailedAttempts: 0,
+                      appLockLockedUntil: '',
+                    });
+                    return;
+                  }
+                  if (hasSavedPin) {
+                    void updateSettings({ appLockEnabled: true });
+                    return;
+                  }
+                  if (!/^\d{4}$/.test(pinInput)) {
                     Alert.alert(
                       'Set a 4-Digit PIN First',
-                      'Enter a 4-digit PIN below and tap Save PIN before enabling App Lock.'
+                      'Enter a new 4-digit PIN below, confirm it, and tap Save PIN.'
                     );
                     return;
                   }
-                  updateSettings({
-                    appLockEnabled: val,
-                    appLockPin: pinInput,
-                  });
+                  void saveAppLockPin(true);
                 }}
+                trackColor={switchTrack(isDark ? '#63C29B' : '#165E47')}
+                thumbColor={switchThumb(Boolean(settings.appLockEnabled))}
               />
             </View>
 
@@ -1023,7 +1550,11 @@ export default function SettingsScreen() {
                 onChangeText={(txt) =>
                   setPinInput(txt.replace(/[^0-9]/g, '').slice(0, 4))
                 }
-                placeholder="4-digit PIN (e.g. 1234)"
+                placeholder={
+                  hasSavedPin
+                    ? 'New 4-digit PIN (to change)'
+                    : '4-digit PIN (e.g. 1234)'
+                }
                 placeholderTextColor={theme.textMuted}
                 keyboardType="number-pad"
                 secureTextEntry
@@ -1042,32 +1573,109 @@ export default function SettingsScreen() {
                 }}
               />
               <TouchableOpacity
-                onPress={async () => {
-                  if (!/^\d{4}$/.test(pinInput)) {
-                    Alert.alert('Invalid PIN', 'PIN must be exactly 4 digits.');
-                    return;
-                  }
-                  await updateSettings({
-                    appLockPin: pinInput,
-                    appLockEnabled: true,
-                  });
-                  setPinSaved(true);
-                  setTimeout(() => setPinSaved(false), 2000);
+                disabled={pinSaving}
+                onPress={() => {
+                  void saveAppLockPin(true);
                 }}
                 style={{
                   paddingHorizontal: 14,
                   paddingVertical: 10,
                   borderRadius: 12,
-                  backgroundColor: activeControlFill,
+                  backgroundColor: pinSaved ? '#165E47' : activeControlFill,
                 }}
               >
                 <Text
-                  style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}
+                  style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '600' }}
                 >
-                  {pinSaved ? 'Saved' : 'Save PIN'}
+                  {pinSaving ? 'Saving…' : pinSaved ? 'Saved' : 'Save PIN'}
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {pinInput.length > 0 && (
+              <TextInput
+                value={pinConfirm}
+                onChangeText={(txt) =>
+                  setPinConfirm(txt.replace(/[^0-9]/g, '').slice(0, 4))
+                }
+                placeholder="Re-enter 4-digit PIN to confirm"
+                placeholderTextColor={theme.textMuted}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                style={{
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  marginTop: 8,
+                  fontSize: 14,
+                  fontWeight: '700',
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.border,
+                  color: theme.textPrimary,
+                }}
+              />
+            )}
+
+            {hasSavedPin && biometricAvailable ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginTop: 12,
+                  paddingTop: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: theme.divider,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, marginRight: 10 }}>
+                  <Fingerprint size={18} color={isDark ? '#74B0D1' : '#24536E'} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.settingLabel, { color: theme.textPrimary }]}>
+                      Fingerprint / Face Unlock
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                      Unlock VAULT with your device biometrics (PIN stays as fallback)
+                    </Text>
+                  </View>
+                </View>
+                <Switch
+                  value={Boolean(settings.biometricLockEnabled)}
+                  onValueChange={(val) => {
+                    if (val) {
+                      void promptBiometricUnlock('Enable Biometric Unlock').then((ok) => {
+                        if (ok) void updateSettings({ biometricLockEnabled: true });
+                      });
+                    } else {
+                      void updateSettings({ biometricLockEnabled: false });
+                    }
+                  }}
+                  trackColor={switchTrack(isDark ? '#74B0D1' : '#24536E')}
+                  thumbColor={switchThumb(Boolean(settings.biometricLockEnabled))}
+                />
+              </View>
+            ) : null}
+
+            {hasSavedPin && (
+              <TouchableOpacity
+                onPress={handleRemovePin}
+                style={{ alignSelf: 'flex-start', marginTop: 8 }}
+                hitSlop={6}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: theme.expense,
+                  }}
+                >
+                  Remove saved PIN
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <Text
               style={{
                 fontSize: 11,
@@ -1104,7 +1712,69 @@ export default function SettingsScreen() {
               onValueChange={(val) => {
                 void updateSettings({ showQuickDockLabels: val });
               }}
+              trackColor={switchTrack(isDark ? '#74B0D1' : '#24536E')}
+              thumbColor={switchThumb(settings.showQuickDockLabels !== false)}
             />
+          </View>
+        </View>
+
+        {/* 5.5. Offline Privacy Promise */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.cardTitleRow}>
+            <ShieldCheck size={18} color={isDark ? '#63C29B' : '#165E47'} />
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+              VAULT Privacy Promise
+            </Text>
+          </View>
+          <Text
+            style={{
+              fontSize: 12.5,
+              lineHeight: 18,
+              color: theme.textSecondary,
+              marginBottom: 10,
+            }}
+          >
+            Built to work 100% offline — even in Airplane Mode. Your finances,
+            habits, inventory, and reminders never leave your phone.
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {[
+              'Zero Cloud Servers',
+              'No Account Required',
+              'No Ads or Trackers',
+              'Local SQLite Only',
+            ].map((badge) => (
+              <View
+                key={badge}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: isDark
+                    ? 'rgba(76, 195, 138, 0.12)'
+                    : 'rgba(27, 107, 74, 0.08)',
+                  borderWidth: 1,
+                  borderColor: isDark
+                    ? 'rgba(76, 195, 138, 0.3)'
+                    : 'rgba(27, 107, 74, 0.2)',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: isDark ? '#63C29B' : '#165E47',
+                  }}
+                >
+                  ✓ {badge}
+                </Text>
+              </View>
+            ))}
           </View>
         </View>
 
@@ -1113,14 +1783,19 @@ export default function SettingsScreen() {
           style={[
             styles.card,
             {
-              backgroundColor: isDark ? '#261214' : '#FEF2F2',
-              borderColor: isDark ? '#7F1D1D' : '#FECACA',
+              backgroundColor: isDark ? '#2A1D1B' : '#F3E9E7',
+              borderColor: isDark ? '#5A3A36' : '#E6D2CF',
             },
           ]}
         >
           <View style={styles.cardTitleRow}>
-            <RotateCcw size={18} color="#DC2626" />
-            <Text style={[styles.cardTitle, { color: '#DC2626' }]}>
+            <RotateCcw size={18} color={isDark ? '#E67A73' : '#A9322C'} />
+            <Text
+              style={[
+                styles.cardTitle,
+                { color: isDark ? '#E67A73' : '#A9322C' },
+              ]}
+            >
               Fresh Start & Reset All Sections
             </Text>
           </View>
@@ -1128,7 +1803,7 @@ export default function SettingsScreen() {
           <Text
             style={[
               styles.dbStatsText,
-              { color: isDark ? '#FCA5A5' : '#991B1B', marginBottom: 14 },
+              { color: isDark ? '#D9B3AE' : '#7F3B35', marginBottom: 14 },
             ]}
           >
             Clear all dummy or old items, transactions, habits, and tasks across
@@ -1139,7 +1814,7 @@ export default function SettingsScreen() {
             onPress={handleResetAllData}
             style={[
               styles.dataActionBtn,
-              { backgroundColor: '#DC2626', borderColor: '#B91C1C' },
+              { backgroundColor: '#A9322C', borderColor: '#7F3B35' },
             ]}
           >
             <Trash2 size={18} color="#FFFFFF" />
@@ -1147,7 +1822,7 @@ export default function SettingsScreen() {
               <Text style={[styles.dataActionTitle, { color: '#FFFFFF' }]}>
                 Reset All Sections & Start Fresh
               </Text>
-              <Text style={[styles.dataActionSub, { color: '#FEE2E2' }]}>
+              <Text style={[styles.dataActionSub, { color: '#F3E9E7' }]}>
                 Wipes all sections; resets Personal & Family wallets to fresh start
               </Text>
             </View>
@@ -1162,7 +1837,7 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.cardTitleRow}>
-            <Info size={18} color={isDark ? '#38BDF8' : '#0F172A'} />
+            <Info size={18} color={isDark ? '#A9C0D4' : '#1C1E1C'} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
               About VAULT
             </Text>
@@ -1175,7 +1850,7 @@ export default function SettingsScreen() {
               marginBottom: 4,
             }}
           >
-            VAULT v1.0.0
+            VAULT v{appVersion}
           </Text>
           <Text
             style={{
@@ -1198,16 +1873,16 @@ export default function SettingsScreen() {
               paddingVertical: 7,
               borderRadius: 10,
               backgroundColor: isDark
-                ? 'rgba(52, 211, 153, 0.14)'
-                : '#ECFDF5',
+                ? 'rgba(201, 227, 210, 0.14)'
+                : '#EDF2EE',
             }}
           >
-            <ShieldCheck size={14} color={isDark ? '#34D399' : '#059669'} />
+            <ShieldCheck size={14} color={isDark ? '#63C29B' : '#165E47'} />
             <Text
               style={{
                 fontSize: 11.5,
-                fontWeight: '800',
-                color: isDark ? '#34D399' : '#065F46',
+                fontWeight: '600',
+                color: isDark ? '#63C29B' : '#35503F',
               }}
             >
               Private Offline Storage Active
@@ -1246,8 +1921,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   screenTitle: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   screenSubtitle: {
     fontSize: 12,
@@ -1255,10 +1931,10 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   card: {
-    borderRadius: 22,
-    padding: 18,
+    borderRadius: 18,
+    padding: 16,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   cardTitleRow: {
     flexDirection: 'row',
@@ -1268,7 +1944,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   inputLabel: {
     fontSize: 12,
@@ -1285,7 +1961,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   profileError: {
-    color: '#DC2626',
+    color: '#A9322C',
     fontSize: 11,
     fontWeight: '700',
     marginTop: -6,
@@ -1303,12 +1979,14 @@ const styles = StyleSheet.create({
   saveProfileBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   settingBlock: {
     marginBottom: 14,
   },
   inlineIconLabel: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1324,12 +2002,14 @@ const styles = StyleSheet.create({
   },
   SegmentRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   segmentBtn: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
@@ -1342,6 +2022,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
     paddingTop: 12,
     marginTop: 8,
     borderTopWidth: 1,
@@ -1355,13 +2036,13 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
     marginBottom: 12,
   },
   backupStatusText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   dataActionBtn: {
     flexDirection: 'row',
@@ -1374,7 +2055,7 @@ const styles = StyleSheet.create({
   },
   dataActionTitle: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   dataActionSub: {
     fontSize: 11,
@@ -1391,8 +2072,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   testAlertBtnText: {
-    color: '#EA580C',
+    color: '#9E4234',
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

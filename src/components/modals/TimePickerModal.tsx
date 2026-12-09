@@ -36,11 +36,13 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
   value24,
   onSelectTime,
   onClose,
-  accentColor = '#0F3375',
+  accentColor,
 }) => {
   const settings = useVaultStore((s) => s.settings);
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
+  const accent = accentColor ?? (isDark ? '#5EA8D6' : '#1C5D7A');
+  const onAccent = isDark ? '#0E0F12' : '#FFFFFF';
 
   const [initH, initM] = (value24 || '09:00').split(':').map(Number);
   const [selectedHour, setSelectedHour] = useState<number>(
@@ -103,7 +105,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={styles.titleRow}>
-              <Clock size={18} color={accentColor} />
+              <Clock size={18} color={accent} />
               <Text style={[styles.title, { color: theme.textPrimary }]}>
                 Set Time
               </Text>
@@ -123,7 +125,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
             style={[
               styles.digitalBox,
               {
-                backgroundColor: isDark ? '#0F172A' : '#F8FAFC',
+                backgroundColor: isDark ? '#252A25' : '#F5F3EE',
                 borderColor: theme.border,
               },
             ]}
@@ -170,7 +172,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                 onPress={() => setHour12(displayHour12, false)}
                 style={[
                   styles.ampmBtn,
-                  !isPM && { backgroundColor: accentColor },
+                  !isPM && { backgroundColor: accent },
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: !isPM }}
@@ -178,7 +180,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                 <Text
                   style={[
                     styles.ampmText,
-                    { color: !isPM ? '#FFFFFF' : theme.textMuted },
+                    { color: !isPM ? onAccent : theme.textMuted },
                   ]}
                 >
                   AM
@@ -189,7 +191,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                 onPress={() => setHour12(displayHour12, true)}
                 style={[
                   styles.ampmBtn,
-                  isPM && { backgroundColor: accentColor },
+                  isPM && { backgroundColor: accent },
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isPM }}
@@ -197,7 +199,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                 <Text
                   style={[
                     styles.ampmText,
-                    { color: isPM ? '#FFFFFF' : theme.textMuted },
+                    { color: isPM ? onAccent : theme.textMuted },
                   ]}
                 >
                   PM
@@ -213,12 +215,12 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
               style={[
                 styles.presetChip,
                 {
-                  backgroundColor: `${accentColor}18`,
-                  borderColor: accentColor,
+                  backgroundColor: `${accent}18`,
+                  borderColor: accent,
                 },
               ]}
             >
-              <Text style={[styles.presetText, { color: accentColor }]}>
+              <Text style={[styles.presetText, { color: accent }]}>
                 Now
               </Text>
             </TouchableOpacity>
@@ -236,16 +238,16 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                     styles.presetChip,
                     {
                       backgroundColor: isSel
-                        ? accentColor
+                        ? accent
                         : theme.surfaceContainerHigh,
-                      borderColor: isSel ? accentColor : 'transparent',
+                      borderColor: isSel ? accent : 'transparent',
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.presetText,
-                      { color: isSel ? '#FFFFFF' : theme.textSecondary },
+                      { color: isSel ? onAccent : theme.textSecondary },
                     ]}
                   >
                     {p.label}
@@ -270,17 +272,17 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                     styles.gridCell,
                     {
                       backgroundColor: active
-                        ? accentColor
+                        ? accent
                         : isDark
-                          ? '#0F172A'
-                          : '#F1F5F9',
+                          ? '#252A25'
+                          : '#ECE8DE',
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.gridCellText,
-                      { color: active ? '#FFFFFF' : theme.textPrimary },
+                      { color: active ? onAccent : theme.textPrimary },
                     ]}
                   >
                     {h12}
@@ -305,17 +307,17 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
                     styles.gridCell,
                     {
                       backgroundColor: active
-                        ? accentColor
+                        ? accent
                         : isDark
-                          ? '#0F172A'
-                          : '#F1F5F9',
+                          ? '#252A25'
+                          : '#ECE8DE',
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.gridCellText,
-                      { color: active ? '#FFFFFF' : theme.textPrimary },
+                      { color: active ? onAccent : theme.textPrimary },
                     ]}
                   >
                     :{String(m).padStart(2, '0')}
@@ -331,10 +333,10 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
               onSelectTime(current24);
               onClose();
             }}
-            style={[styles.confirmBtn, { backgroundColor: accentColor }]}
+            style={[styles.confirmBtn, { backgroundColor: accent }]}
           >
-            <Check size={16} color="#FFFFFF" />
-            <Text style={styles.confirmBtnText}>
+            <Check size={16} color={onAccent} />
+            <Text style={[styles.confirmBtnText, { color: onAccent }]}>
               Set {formatTimeString(current24, settings.timeFormat)}
             </Text>
           </TouchableOpacity>
@@ -372,7 +374,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   digitalBox: {
     flexDirection: 'row',
@@ -398,7 +400,7 @@ const styles = StyleSheet.create({
   },
   digitalText: {
     fontSize: 26,
-    fontWeight: '900',
+    fontWeight: '700',
     letterSpacing: 0.5,
   },
   ampmToggle: {
@@ -414,7 +416,7 @@ const styles = StyleSheet.create({
   },
   ampmText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   presetsRow: {
     flexDirection: 'row',
@@ -431,11 +433,11 @@ const styles = StyleSheet.create({
   },
   presetText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   sectionLabel: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: 0.6,
     marginBottom: 6,
   },
@@ -454,7 +456,7 @@ const styles = StyleSheet.create({
   },
   gridCellText: {
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   confirmBtn: {
     flexDirection: 'row',
@@ -468,6 +470,6 @@ const styles = StyleSheet.create({
   confirmBtnText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

@@ -122,7 +122,7 @@ export function GlobalSearchModal({
       <SafeAreaView
         style={[
           styles.safe,
-          { backgroundColor: isDark ? '#0B0F19' : '#F8FAFC' },
+          { backgroundColor: isDark ? '#0E0F12' : '#F5F3EE' },
         ]}
       >
         <View style={styles.header}>
@@ -246,7 +246,7 @@ export function GlobalSearchModal({
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}
                     >
-                      <Package size={16} color={isDark ? '#60A5FA' : '#2563EB'} />
+                      <Package size={16} color={isDark ? '#5EA8D6' : '#1C5D7A'} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.rowTitle, { color: theme.textPrimary }]}
@@ -277,7 +277,7 @@ export function GlobalSearchModal({
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}
                     >
-                      <Activity size={16} color={isDark ? '#A78BFA' : '#7C3AED'} />
+                      <Activity size={16} color={isDark ? '#E5A94E' : '#8E520E'} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.rowTitle, { color: theme.textPrimary }]}
@@ -308,7 +308,7 @@ export function GlobalSearchModal({
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}
                     >
-                      <Bell size={16} color={isDark ? '#FB923C' : '#EA580C'} />
+                      <Bell size={16} color={isDark ? '#E87E6B' : '#B8432E'} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.rowTitle, { color: theme.textPrimary }]}
@@ -353,15 +353,15 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   input: { flex: 1, fontSize: 14, fontWeight: '600', padding: 0 },
-  cancelText: { fontSize: 14, fontWeight: '800' },
+  cancelText: { fontSize: 14, fontWeight: '600' },
   scroll: { padding: 14, paddingBottom: 32 },
   hintBox: { alignItems: 'center', paddingTop: 64, paddingHorizontal: 24 },
-  hintTitle: { fontSize: 16, fontWeight: '800', marginTop: 12 },
+  hintTitle: { fontSize: 16, fontWeight: '600', marginTop: 12 },
   hintSub: { fontSize: 13, textAlign: 'center', marginTop: 6, lineHeight: 19 },
   section: { marginBottom: 16, gap: 8 },
   sectionTitle: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: 0.7,
     marginBottom: 2,
   },
@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
   rowSub: { fontSize: 11.5, marginTop: 2 },
   rowVal: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
 });

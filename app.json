@@ -13,7 +13,7 @@
     ],
     "android": {
       "package": "com.vault.lifetracker",
-      "versionCode": 1,
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
         "android.permission.RECEIVE_BOOT_COMPLETED",
@@ -38,18 +38,19 @@
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#0F172A"
+          "color": "#24536E"
         }
       ],
+      "./plugins/withVaultLockScreenSpeech",
       [
         "expo-image-picker",
         {
           "photosPermission": "VAULT accesses your photos so you can attach images to your tracked personal items.",
-          "cameraPermission": "VAULT uses your camera so you can photograph personal items for your inventory.",
-          "microphonePermission": "VAULT uses your microphone for voice quick input."
+          "cameraPermission": "VAULT uses your camera so you can photograph personal items for your inventory."
         }
       ],
       "expo-sharing",
+      "expo-local-authentication",
       [
         "expo-build-properties",
         {
@@ -72,9 +73,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F8FAFC",
+          "backgroundColor": "#F3F1EA",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
           "dark": {
-            "backgroundColor": "#0B0F19"
+            "backgroundColor": "#101211",
+            "image": "./assets/splash-icon.png",
+            "imageWidth": 160
           }
         }
       ],
@@ -87,7 +92,8 @@
             "com.google.android.as"
           ]
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {

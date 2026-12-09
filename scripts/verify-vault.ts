@@ -26,6 +26,7 @@ import {
 } from '../src/utils/accountBalances.ts';
 import type {
   Account,
+  ReminderItem,
   Transaction,
 } from '../src/types/index.ts';
 import {
@@ -37,16 +38,36 @@ import {
   vaultBackupSchema,
   isValidISODate,
   isValidTime24,
+  isActivityScheduledOnDate,
+  isReminderCancelledOnDate,
+  isReminderScheduledOnDate,
+  getReminderCancelReasonOnDate,
   parseRecurrenceWeekdays,
   formatRecurrenceLabel,
 } from '../src/types/index.ts';
+import {
+  CATEGORY_PALETTE_DARK,
+  CATEGORY_PALETTE_LIGHT,
+  COLORS,
+  SECTION_COLORS,
+  SECTION_COLORS_DARK,
+} from '../src/theme/colors.ts';
 import { escapeCSV } from '../src/utils/csv.ts';
 import {
+  applyLocalDeviceSettings,
+  toPortableBackupSettings,
+} from '../src/utils/backupPrivacy.ts';
+import { DEFAULT_SETTINGS } from '../src/constants/appSettings.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import {
+  buildReminderOccurrenceDates,
   compareRemindersByNextOccurrence,
   computeHabitStreak,
   computeNextOccurrenceDate,
+  formatDateToNPTISO,
   getNPTTargetDate,
   getRecentDatesISO,
+  isReminderOverdueOnDate,
 } from '../src/utils/dateRecurrence.ts';
 
 function assert(condition: boolean, message: string) {
@@ -233,7 +254,7 @@ assert(
 const masked = formatCurrencyParts(107200.5, 'NPR', false, true);
 assert(masked.integerPart === '••••', 'Private mode masking failed');
 const healthExcel = getFinanceHealthMeta(85);
-assert(healthExcel.label === 'EXCELLENT' && healthExcel.color === '#37A13B', 'FinanceHealthMeta failed');
+assert(healthExcel.label === 'EXCELLENT' && healthExcel.color === '#165E47', 'FinanceHealthMeta failed');
 console.log('8. CurrencyDisplayer, Private Mode & Financial Health Score Engine: PASSED');
 
 // 9. Verify Intelligent Natural Language Quick Input Parser (Exact user requirements)
@@ -708,5 +729,452 @@ assert(streak === 3, `Expected 3-day streak, got ${streak}`);
 const recent7 = getRecentDatesISO('2026-11-29', 7);
 assert(recent7.length === 7 && recent7[0] === '2026-11-23' && recent7[6] === '2026-11-29', '7-day recent dates strip');
 console.log('18. Chronological Next-Occurrence Sorting & Habit Streak Engine: PASSED\n');
+
+// 19. Backup Privacy: credentials and lock state never leave the device
+const deviceSettings = {
+  ...DEFAULT_SETTINGS,
+  appLockEnabled: true,
+  appLockPin: '4821',
+  appLockPinHash: 'hashed-pin',
+  appLockPinSalt: 'salt-value',
+  appLockFailedAttempts: 3,
+  appLockLockedUntil: '2026-11-29T10:00:00.000Z',
+  notificationPlanVersion: 2,
+  notificationPlanUpdatedAt: '2026-11-29T09:00:00.000Z',
+  hasCompletedOnboarding: true,
+};
+const portableSettings = toPortableBackupSettings(deviceSettings);
+assert(
+  portableSettings.appLockPin === '' &&
+    portableSettings.appLockPinHash === '' &&
+    portableSettings.appLockPinSalt === '' &&
+    portableSettings.appLockFailedAttempts === 0 &&
+    portableSettings.appLockLockedUntil === '',
+  'Exported backup settings must never contain lock credentials or counters'
+);
+assert(
+  portableSettings.notificationPlanVersion === 0 &&
+    portableSettings.notificationPlanUpdatedAt === '',
+  'Alarm-plan metadata must be rebuilt by the target device'
+);
+assert(
+  deviceSettings.appLockPinHash === 'hashed-pin' &&
+    deviceSettings.appLockPin === '4821',
+  'Sanitizing a backup must not mutate the live in-memory settings'
+);
+assert(
+  vaultBackupSchema.shape.settings.safeParse(portableSettings).success,
+  'Sanitized backup settings must still satisfy the settings schema'
+);
+
+const fromAnotherPhone = { ...DEFAULT_SETTINGS, appLockPin: '' };
+const localLock = {
+  appLockEnabled: true,
+  appLockPin: '',
+  appLockPinHash: 'local-hash',
+  appLockPinSalt: 'local-salt',
+  appLockFailedAttempts: 2,
+  appLockLockedUntil: '2026-11-29T11:00:00.000Z',
+};
+const afterRestore = applyLocalDeviceSettings(fromAnotherPhone, localLock);
+assert(
+  afterRestore.appLockPinHash === 'local-hash' &&
+    afterRestore.appLockPinSalt === 'local-salt' &&
+    afterRestore.appLockEnabled === true,
+  'Restoring a backup must keep this device’s own app lock'
+);
+assert(
+  afterRestore.appLockFailedAttempts === 2 &&
+    afterRestore.appLockLockedUntil === localLock.appLockLockedUntil,
+  'Restoring a backup must preserve the local lockout state'
+);
+assert(
+  afterRestore.hasCompletedOnboarding === true,
+  'Restoring a backup must not send the user back to onboarding'
+);
+console.log('19. Backup Privacy & Device-Local Lock Preservation: PASSED\n');
+
+// 20. Android-Only Guard: no web or desktop target can sneak back in
+const appConfig = JSON.parse(
+  readFileSync(new URL('../app.json', import.meta.url), 'utf8')
+) as { expo?: { platforms?: string[] } };
+assert(
+  Array.isArray(appConfig.expo?.platforms) &&
+    appConfig.expo.platforms.length === 1 &&
+    appConfig.expo.platforms[0] === 'android',
+  'app.json must declare Android as the only platform'
+);
+
+const pkg = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
+for (const webDep of ['react-dom', 'react-native-web', 'expo-router/web']) {
+  assert(!(webDep in allDeps), `Web/desktop dependency must not be installed: ${webDep}`);
+}
+assert(
+  !existsSync(new URL('../src/app/+html.tsx', import.meta.url)),
+  'Expo web HTML entry point must not exist'
+);
+console.log('20. Android-Only Target Guard: PASSED\n');
+
+// 21. Palette Contrast & Future-Schedule Boundaries
+function hexLuminance(hex: string): number {
+  const value = hex.replace('#', '');
+  const channels = [0, 2, 4].map((i) => {
+    const c = parseInt(value.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const a = hexLuminance(foreground);
+  const b = hexLuminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+const sectionKeys = Object.keys(SECTION_COLORS) as (keyof typeof SECTION_COLORS)[];
+for (const key of sectionKeys) {
+  const light = SECTION_COLORS[key];
+  const dark = SECTION_COLORS_DARK[key];
+  assert(
+    contrastRatio(light.accent, light.background) >= 4.5,
+    `Light ${key} accent needs 4.5:1 contrast`
+  );
+  assert(
+    contrastRatio(light.accentText, light.surface) >= 4.5,
+    `Light ${key} accent text needs 4.5:1 contrast`
+  );
+  assert(
+    contrastRatio(light.onAccent, light.accent) >= 4.5,
+    `Light ${key} button text needs 4.5:1 contrast`
+  );
+  assert(
+    contrastRatio(dark.accent, dark.background) >= 4.5,
+    `Dark ${key} accent needs 4.5:1 contrast`
+  );
+  assert(
+    contrastRatio(dark.accentText, dark.surface) >= 4.5,
+    `Dark ${key} accent text needs 4.5:1 contrast`
+  );
+  assert(
+    contrastRatio(dark.onAccent, dark.accent) >= 4.5,
+    `Dark ${key} button text needs 4.5:1 contrast`
+  );
+}
+assert(
+  contrastRatio(COLORS.light.textMuted, SECTION_COLORS.dashboard.background) >= 4.5,
+  'Light muted text needs 4.5:1 contrast'
+);
+assert(
+  contrastRatio(COLORS.dark.textMuted, SECTION_COLORS_DARK.dashboard.background) >= 4.5,
+  'Dark muted text needs 4.5:1 contrast'
+);
+for (const color of CATEGORY_PALETTE_LIGHT) {
+  assert(
+    contrastRatio(color, SECTION_COLORS.dashboard.background) >= 4.5,
+    `Light category color ${color} needs 4.5:1 contrast`
+  );
+}
+for (const color of CATEGORY_PALETTE_DARK) {
+  assert(
+    contrastRatio(color, SECTION_COLORS_DARK.dashboard.background) >= 4.5,
+    `Dark category color ${color} needs 4.5:1 contrast`
+  );
+}
+
+const baseReminder: ReminderItem = {
+  id: 'boundary-reminder',
+  title: 'Boundary test',
+  description: '',
+  dateISO: '2026-11-29',
+  timeString: '08:00',
+  priority: 'Low',
+  category: 'General',
+  recurrence: 'daily',
+  isCompleted: false,
+  completedDates: [],
+  createdAt: '2026-11-29T00:00:00.000Z',
+  updatedAt: '2026-11-29T00:00:00.000Z',
+};
+assert(
+  !isReminderScheduledOnDate(
+    { ...baseReminder, dateISO: '2026-12-01', recurrence: 'daily' },
+    '2026-11-29'
+  ),
+  'A future-started daily series must not appear before its start date'
+);
+assert(
+  isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'weekdays' },
+    '2026-11-29'
+  ),
+  'Weekdays must include Sunday in VAULT'
+);
+assert(
+  !isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'weekdays' },
+    '2026-12-05'
+  ),
+  'Weekdays must exclude Saturday in VAULT'
+);
+assert(
+  isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'weekly' },
+    '2026-12-06'
+  ),
+  'Weekly reminders must match the start weekday'
+);
+assert(
+  !isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'weekly' },
+    '2026-11-30'
+  ),
+  'Weekly reminders must not match every weekday'
+);
+assert(
+  isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'monthly' },
+    '2026-12-29'
+  ),
+  'Monthly reminders must match the start day of month'
+);
+assert(
+  isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'yearly' },
+    '2027-11-29'
+  ),
+  'Yearly reminders must match the start month and day'
+);
+assert(
+  !isReminderScheduledOnDate(
+    { ...baseReminder, recurrence: 'monday' },
+    '2026-11-29'
+  ),
+  'A weekday-specific reminder must not appear on another weekday'
+);
+assert(
+  !isActivityScheduledOnDate(
+    { repeat: 'everyday', dateISO: '2026-12-01' },
+    '2026-11-29'
+  ),
+  'A future-started habit must not appear before its start date'
+);
+console.log('21. Palette Contrast & Future-Schedule Boundaries: PASSED\n');
+
+// 22. Rolling occurrence plans and shared overdue parity
+const dailySeries: ReminderItem = {
+  ...baseReminder,
+  dateISO: '2026-11-27',
+  recurrence: 'daily',
+  completedDates: ['2026-11-29'],
+};
+const dailyPlan = buildReminderOccurrenceDates(dailySeries, {
+  now: getNPTTargetDate('2026-11-29', '06:00'),
+  maxOccurrences: 2,
+});
+assert(
+  dailyPlan.length === 2 &&
+    formatDateToNPTISO(dailyPlan[0]) === '2026-11-30' &&
+    formatDateToNPTISO(dailyPlan[1]) === '2026-12-01',
+  'Daily plan must skip a completed date and continue rolling forward'
+);
+
+const sundaySeries: ReminderItem = {
+  ...baseReminder,
+  dateISO: '2026-11-29',
+  recurrence: 'sunday',
+};
+const sundayPlan = buildReminderOccurrenceDates(sundaySeries, {
+  now: getNPTTargetDate('2026-11-29', '06:00'),
+  maxOccurrences: 2,
+});
+assert(
+  sundayPlan.length === 2 &&
+    formatDateToNPTISO(sundayPlan[0]) === '2026-11-29' &&
+    formatDateToNPTISO(sundayPlan[1]) === '2026-12-06',
+  'Weekday plan must repeat on the selected weekday only'
+);
+
+const monthlySeries: ReminderItem = {
+  ...baseReminder,
+  dateISO: '2026-01-31',
+  recurrence: 'monthly',
+};
+const monthlyPlan = buildReminderOccurrenceDates(monthlySeries, {
+  now: getNPTTargetDate('2026-02-01', '00:00'),
+  maxOccurrences: 2,
+});
+assert(
+  monthlyPlan.length === 2 &&
+    formatDateToNPTISO(monthlyPlan[0]) === '2026-02-28' &&
+    formatDateToNPTISO(monthlyPlan[1]) === '2026-03-31',
+  'Monthly plan must clamp day 31 to short months, then recover'
+);
+
+const overdueNow = getNPTTargetDate('2026-11-29', '09:00');
+assert(
+  isReminderOverdueOnDate(
+    {
+      ...baseReminder,
+      dateISO: '2026-11-28',
+      recurrence: 'none',
+      timeString: '08:00',
+    },
+    overdueNow
+  ),
+  'A past one-time reminder must be overdue'
+);
+assert(
+  !isReminderOverdueOnDate(
+    { ...baseReminder, recurrence: 'none', dateISO: '2026-11-30' },
+    overdueNow
+  ),
+  'A future one-time reminder must not be overdue'
+);
+assert(
+  isReminderOverdueOnDate(
+    { ...baseReminder, dateISO: '2026-11-27', recurrence: 'daily' },
+    overdueNow
+  ),
+  'A repeating reminder whose time passed today must be overdue'
+);
+assert(
+  !isReminderOverdueOnDate(
+    {
+      ...baseReminder,
+      dateISO: '2026-11-27',
+      recurrence: 'daily',
+      completedDates: ['2026-11-29'],
+    },
+    overdueNow
+  ),
+  'A repeating reminder completed today must not be overdue'
+);
+assert(
+  !isReminderOverdueOnDate(
+    { ...baseReminder, dateISO: '2026-11-29', recurrence: 'daily' },
+    getNPTTargetDate('2026-11-29', '07:00')
+  ),
+  'A repeating reminder later today must not be overdue'
+);
+console.log('22. Rolling Recurring Alarms & Shared Overdue Parity: PASSED\n');
+
+// 23. Wallet-to-Wallet Transfer Balance Parity
+const transferAccounts: Account[] = [
+  {
+    id: 'w_bank',
+    name: 'Bank',
+    scope: 'Personal',
+    initialBalance: 1000,
+    paymentMethod: 'Bank Transfer',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'w_cash',
+    name: 'Cash',
+    scope: 'Personal',
+    initialBalance: 200,
+    paymentMethod: 'Cash',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+];
+const transferTxns: Transaction[] = [
+  {
+    id: 'tx_transfer_1',
+    type: 'expense',
+    title: 'ATM Withdrawal',
+    amount: 300,
+    category: 'Transfer',
+    dateISO: '2026-12-01',
+    paymentMethod: 'Bank Transfer',
+    accountId: 'w_bank',
+    toAccountId: 'w_cash',
+    accountScope: 'Personal',
+    recurrence: 'none',
+    description: '',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+];
+const transferBalances = calculateAccountBalances(transferAccounts, transferTxns);
+const bankAfter = transferBalances.personalAccounts.find((a) => a.id === 'w_bank')!;
+const cashAfter = transferBalances.personalAccounts.find((a) => a.id === 'w_cash')!;
+assert(bankAfter.currentBalance === 700, `Expected Bank=700 after transfer, got ${bankAfter.currentBalance}`);
+assert(cashAfter.currentBalance === 500, `Expected Cash=500 after transfer, got ${cashAfter.currentBalance}`);
+assert(transferBalances.grandTotal === 1200, `Transfer must preserve grandTotal=1200, got ${transferBalances.grandTotal}`);
+console.log('23. Wallet-to-Wallet Transfer Balance Parity: PASSED\n');
+
+// 24. Per-Date Reminder Cancellation & Custom Category/Payment/Status/Unit Schemas
+const campusSeries: ReminderItem = {
+  id: 'rem_campus',
+  title: 'Campus',
+  description: '',
+  dateISO: '2026-12-01',
+  timeString: '08:00',
+  priority: 'Medium',
+  category: 'Education',
+  recurrence: 'daily',
+  alertMode: 'both',
+  isCompleted: false,
+  completedDates: [],
+  isCancelled: false,
+  cancelReason: '',
+  cancelledDates: { '2026-12-09': 'Holiday' },
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-09T00:00:00.000Z',
+};
+assert(
+  isReminderCancelledOnDate(campusSeries, '2026-12-09') &&
+    getReminderCancelReasonOnDate(campusSeries, '2026-12-09') === 'Holiday',
+  'Repeating reminder must expose per-date cancellation reason'
+);
+assert(
+  !isReminderCancelledOnDate(campusSeries, '2026-12-10'),
+  'Per-date cancellation must not cancel future days of a repeating reminder'
+);
+assert(
+  !isReminderOverdueOnDate(campusSeries, getNPTTargetDate('2026-12-09', '10:00')),
+  'Cancelled date of repeating reminder must not be marked overdue'
+);
+const campusPlan = buildReminderOccurrenceDates(campusSeries, {
+  now: getNPTTargetDate('2026-12-09', '06:00'),
+  maxOccurrences: 3,
+});
+assert(
+  campusPlan.length === 3 && formatDateToNPTISO(campusPlan[0]) === '2026-12-10',
+  `Expected first alarm after Dec 9 Holiday cancel to be 2026-12-10, got ${
+    campusPlan[0] ? formatDateToNPTISO(campusPlan[0]) : 'none'
+  }`
+);
+const customTxn = transactionSchema.safeParse({
+  type: 'expense',
+  title: 'Books',
+  amount: 500,
+  category: 'Stationery',
+  dateISO: '2026-12-09',
+  paymentMethod: 'Fonepay',
+  accountScope: 'Personal',
+  description: '',
+});
+const customItem = itemSchema.safeParse({
+  name: 'Camera',
+  description: '',
+  category: 'Photography',
+  purchasePrice: 50000,
+  purchaseDateISO: '2026-12-09',
+  quantity: 1,
+  imageUri: '',
+  location: 'Home',
+  status: 'Under Warranty',
+});
+assert(
+  customTxn.success && customItem.success,
+  'Custom category, payment method, and item status must validate cleanly'
+);
+console.log('24. Per-Date Reminder Cancellation & Custom Field Schema Parity: PASSED\n');
 
 console.log('✅ ALL VAULT CORE & ARCHITECTURAL CHECKS PASSED!');

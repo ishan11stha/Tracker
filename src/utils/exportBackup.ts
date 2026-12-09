@@ -1,9 +1,11 @@
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { VaultBackupPayload } from '../db/database';
 import { vaultBackupSchema } from '../types';
 import { adToBs, formatBSDateEnglish, formatBSDateNepali } from './nepaliDate';
 import { escapeCSV } from './csv';
+import { encodeItemImageForBackup } from './itemImages';
+import { toPortableBackupSettings } from './backupPrivacy';
 
 export async function exportVaultDataToCSV(
   payload: VaultBackupPayload
@@ -165,10 +167,56 @@ export async function exportVaultDataToCSV(
   return csvFile.uri;
 }
 
+export interface BackupImageStats {
+  included: number;
+  skipped: number;
+}
+
+/**
+ * Embeds locally persisted item photos as base64 so a JSON backup survives a
+ * reinstall or a different device. A total budget keeps the resulting file
+ * small enough for the mobile restore reader; oversized photos are skipped and
+ * counted so Settings can tell the user instead of silently losing them.
+ */
+export async function attachItemImagesToBackup(
+  payload: VaultBackupPayload,
+  maxTotalBase64Chars = 12 * 1024 * 1024
+): Promise<{ payload: VaultBackupPayload; stats: BackupImageStats }> {
+  let included = 0;
+  let skipped = 0;
+  let usedChars = 0;
+  const items = [];
+
+  for (const item of payload.items) {
+    const encoded = item.imageUri
+      ? await encodeItemImageForBackup(item.imageUri)
+      : null;
+    if (!encoded) {
+      if (item.imageUri) skipped += 1;
+      items.push({ ...item, imageBase64: undefined, imageExtension: undefined });
+      continue;
+    }
+    if (usedChars + encoded.imageBase64.length > maxTotalBase64Chars) {
+      skipped += 1;
+      items.push({ ...item, imageBase64: undefined, imageExtension: undefined });
+      continue;
+    }
+    usedChars += encoded.imageBase64.length;
+    included += 1;
+    items.push({ ...item, ...encoded });
+  }
+
+  return { payload: { ...payload, items }, stats: { included, skipped } };
+}
+
 export async function exportVaultBackupJSON(
   payload: VaultBackupPayload
 ): Promise<string> {
-  const jsonContent = JSON.stringify(payload, null, 2);
+  const portable: VaultBackupPayload = {
+    ...payload,
+    settings: toPortableBackupSettings(payload.settings),
+  };
+  const jsonContent = JSON.stringify(portable, null, 2);
   const fileName = `VAULT_Backup_${new Date().toISOString().slice(0, 10)}.json`;
   const jsonFile = new File(Paths.document, fileName);
 
@@ -182,6 +230,54 @@ export async function exportVaultBackupJSON(
   }
 
   return jsonFile.uri;
+}
+
+/**
+ * Writes a silent safety copy of the CURRENT database before a restore replaces
+ * it. The file stays in app storage and can be shared from Settings if the
+ * imported backup turned out to be the wrong one.
+ */
+const SNAPSHOT_PREFIX = 'VAULT_PreRestore_';
+const MAX_SNAPSHOTS = 3;
+
+/** Keeps only the newest few safety snapshots so app storage cannot grow forever. */
+function pruneOldSnapshots(): void {
+  try {
+    const directory = new Directory(Paths.document);
+    const snapshots = directory
+      .list()
+      .filter(
+        (entry) =>
+          entry.name.startsWith(SNAPSHOT_PREFIX) &&
+          entry.name.endsWith('.json')
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    while (snapshots.length > MAX_SNAPSHOTS) {
+      const oldest = snapshots.shift();
+      try {
+        oldest?.delete();
+      } catch {
+        // A locked or already-deleted file must not block the restore.
+      }
+    }
+  } catch {
+    // Listing can fail on unusual file systems; retention is best-effort.
+  }
+}
+
+export async function writePreRestoreSnapshot(
+  payload: VaultBackupPayload
+): Promise<string> {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const snapshotFile = new File(Paths.document, `${SNAPSHOT_PREFIX}${stamp}.json`);
+  const portable = await attachItemImagesToBackup({
+    ...payload,
+    settings: toPortableBackupSettings(payload.settings),
+  });
+  await snapshotFile.write(JSON.stringify(portable.payload, null, 2));
+  pruneOldSnapshots();
+  return snapshotFile.uri;
 }
 
 /**

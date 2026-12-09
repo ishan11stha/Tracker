@@ -23,13 +23,13 @@ export function EmptyState({
   title,
   subtitle,
   actionLabel,
-  accentColor = '#0F172A',
+  accentColor,
   onAction,
   compact = false,
 }: EmptyStateProps) {
   const theme = getThemeColors(isDark);
-  const btnBg = isDark ? accentColor : '#0F172A';
-  const btnText = isDark ? '#0B0F19' : '#FFFFFF';
+  const btnBg = accentColor ?? (isDark ? '#F4F2EA' : '#1C1E1C');
+  const btnText = isDark ? '#0E0F12' : '#FFFFFF';
 
   return (
     <View
@@ -49,7 +49,12 @@ export function EmptyState({
       <View
         style={[
           styles.iconCircle,
-          { backgroundColor: `${accentColor}1A` },
+          {
+            backgroundColor: isDark
+              ? 'rgba(255, 255, 255, 0.05)'
+              : theme.surfaceContainerHigh,
+            borderColor: theme.border,
+          },
         ]}
       >
         {icon}
@@ -66,7 +71,7 @@ export function EmptyState({
           onPress={onAction}
           style={[styles.ctaBtn, { backgroundColor: btnBg }]}
         >
-          <Plus size={14} color={btnText} strokeWidth={2.6} />
+          <Plus size={14} color={btnText} strokeWidth={1.8} />
           <Text style={[styles.ctaText, { color: btnText }]}>{actionLabel}</Text>
         </TouchableOpacity>
       ) : null}
@@ -82,14 +87,15 @@ const styles = StyleSheet.create({
   iconCircle: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
   title: {
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
     textAlign: 'center',
   },
   subtitle: {
@@ -107,11 +113,11 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 999,
+    borderRadius: 10,
   },
   ctaText: {
     color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

@@ -274,8 +274,11 @@ export function formatNPTTime(
   return includeSeconds ? `${hh12}:${mm}:${ss} ${period} NPT` : `${hour12}:${mm} ${period} NPT`;
 }
 
+const AD_TO_BS_CACHE = new Map<string, BSDate>();
+
 /**
- * Converts a Gregorian (AD) YYYY-MM-DD string or (year, month, day) to Bikram Sambat (BS)
+ * Converts a Gregorian (AD) YYYY-MM-DD string or (year, month, day) to Bikram Sambat (BS).
+ * Memoized in a bounded Map so tab switches and large ledgers resolve in O(1).
  */
 export function adToBs(adInput: string | { year: number; month: number; day: number }): BSDate {
   let adYear: number;
@@ -283,7 +286,10 @@ export function adToBs(adInput: string | { year: number; month: number; day: num
   let adDay: number;
 
   if (typeof adInput === 'string') {
-    const parts = adInput.split('T')[0].split('-').map(Number);
+    const cleanKey = adInput.split('T')[0];
+    const cached = AD_TO_BS_CACHE.get(cleanKey);
+    if (cached) return cached;
+    const parts = cleanKey.split('-').map(Number);
     adYear = parts[0];
     adMonth = parts[1];
     adDay = parts[2];
@@ -292,6 +298,10 @@ export function adToBs(adInput: string | { year: number; month: number; day: num
     adMonth = adInput.month;
     adDay = adInput.day;
   }
+
+  const cacheKey = `${adYear}-${String(adMonth).padStart(2, '0')}-${String(adDay).padStart(2, '0')}`;
+  const cachedByKey = AD_TO_BS_CACHE.get(cacheKey);
+  if (cachedByKey) return cachedByKey;
 
   const targetUTC = Date.UTC(adYear, adMonth - 1, adDay);
   const weekday = new Date(targetUTC).getUTCDay();
@@ -325,12 +335,17 @@ export function adToBs(adInput: string | { year: number; month: number; day: num
     }
   }
 
-  return {
+  const result: BSDate = {
     year: bsYear,
     month: bsMonth,
     day: bsDay,
     weekday,
   };
+  if (AD_TO_BS_CACHE.size > 2000) {
+    AD_TO_BS_CACHE.clear();
+  }
+  AD_TO_BS_CACHE.set(cacheKey, result);
+  return result;
 }
 
 /**

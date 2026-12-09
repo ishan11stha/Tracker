@@ -35,8 +35,8 @@ export function BudgetEditorModal({
   onClose,
 }: BudgetEditorModalProps) {
   const theme = getThemeColors(isDark);
-  const accent = isDark ? '#34D399' : '#059669';
-  const onAccent = isDark ? '#0B0F19' : '#FFFFFF';
+  const accent = isDark ? '#4CC38A' : '#1B6B4A';
+  const onAccent = isDark ? '#0E0F12' : '#FFFFFF';
 
   const [category, setCategory] = useState(
     initialCategory || EXPENSE_CATEGORIES[0]
@@ -210,16 +210,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  title: { fontSize: 17, fontWeight: '800' },
+  title: { fontSize: 17, fontWeight: '600' },
   label: { fontSize: 12, fontWeight: '700', marginBottom: 8 },
   chipsRow: { gap: 8, paddingBottom: 14 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
-  chipText: { fontSize: 12, fontWeight: '800' },
+  chipText: { fontSize: 12, fontWeight: '600' },
   input: {
     borderWidth: 1,
     borderRadius: 14,
@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  removeText: { fontSize: 14, fontWeight: '800' },
+  removeText: { fontSize: 14, fontWeight: '600' },
   saveBtn: {
     flex: 1,
     paddingVertical: 13,
@@ -246,5 +246,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveText: { fontSize: 14, fontWeight: '900' },
+  saveText: { fontSize: 14, fontWeight: '700' },
 });

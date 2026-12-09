@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -10,6 +10,7 @@ import {
 } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import { useVaultStore } from '../store/useVaultStore';
+import { speakAlert } from '../utils/alertSpeech';
 import { getThemeColors } from '../theme/colors';
 import { AppErrorBoundary } from '../components/system/AppErrorBoundary';
 import { OnboardingModal } from '../components/modals/OnboardingModal';
@@ -25,7 +26,13 @@ export default function RootLayout() {
     themeMode,
     hasCompletedOnboarding,
     appLockEnabled,
-    appLockPin,
+    appLockPinHash,
+    appLockPinSalt,
+    appLockFailedAttempts,
+    appLockLockedUntil,
+    biometricLockEnabled,
+    updateSettings,
+    speakAlerts,
     hasExistingData,
     error,
     clearError,
@@ -36,7 +43,13 @@ export default function RootLayout() {
       themeMode: s.settings.theme,
       hasCompletedOnboarding: Boolean(s.settings.hasCompletedOnboarding),
       appLockEnabled: Boolean(s.settings.appLockEnabled),
-      appLockPin: s.settings.appLockPin || '',
+      appLockPinHash: s.settings.appLockPinHash || '',
+      appLockPinSalt: s.settings.appLockPinSalt || '',
+      appLockFailedAttempts: s.settings.appLockFailedAttempts || 0,
+      appLockLockedUntil: s.settings.appLockLockedUntil || '',
+      biometricLockEnabled: Boolean(s.settings.biometricLockEnabled),
+      updateSettings: s.updateSettings,
+      speakAlerts: Boolean(s.settings.speakAlerts),
       hasExistingData:
         s.transactions.length > 0 ||
         s.items.length > 0 ||
@@ -71,9 +84,21 @@ export default function RootLayout() {
     ) => {
       if (!active || !response) return;
       const notifId = response.notification.request.identifier;
-      if (notifId && handledNotifIdRef.current === notifId) return;
-      handledNotifIdRef.current = notifId || 'handled';
-      const route = response.notification.request.content.data?.route;
+      const responseKey = `${notifId}:${response.notification.date}:${response.actionIdentifier}`;
+      if (handledNotifIdRef.current === responseKey) return;
+      handledNotifIdRef.current = responseKey;
+      const content = response.notification.request.content;
+      const reminderId = content.data?.reminderId;
+
+      if (speakAlerts) {
+        speakAlert(
+          content.title || 'VAULT reminder',
+          content.body || '',
+          String(reminderId || notifId)
+        );
+      }
+
+      const route = content.data?.route;
       if (typeof route === 'string' && route.startsWith('/')) {
         router.push(route as '/(tabs)/reminders');
       } else {
@@ -96,7 +121,7 @@ export default function RootLayout() {
       active = false;
       sub.remove();
     };
-  }, [isHydrated, router]);
+  }, [isHydrated, router, speakAlerts]);
 
   useEffect(() => {
     if (!error) return;
@@ -105,14 +130,29 @@ export default function RootLayout() {
     ]);
   }, [error, clearError]);
 
-  const statusBarBackground = isDark ? '#0B0F19' : '#F8FAFC';
+  const handleLockFailure = useCallback(
+    (attempts: number, lockedUntil: string) => {
+      void updateSettings({
+        appLockFailedAttempts: attempts,
+        appLockLockedUntil: lockedUntil,
+      });
+    },
+    [updateSettings]
+  );
+
+  const handleUnlock = useCallback(() => {
+    void updateSettings({
+      appLockFailedAttempts: 0,
+      appLockLockedUntil: '',
+    });
+  }, [updateSettings]);
+
+  const statusBarBackground = isDark ? '#101211' : '#F3F1EA';
 
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <AppErrorBoundary>
-        <StatusBar
-          style={isDark ? 'light' : 'dark'}
-        />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         {!isHydrated ? (
           <View
             style={[
@@ -124,8 +164,8 @@ export default function RootLayout() {
               style={[
                 styles.logoBadge,
                 {
-                  backgroundColor: isDark ? '#1E293B' : '#0F172A',
-                  borderColor: isDark ? '#334155' : 'transparent',
+                  backgroundColor: isDark ? '#2B2F2C' : '#1C1E1C',
+                  borderColor: isDark ? '#2A2E37' : 'transparent',
                   borderWidth: isDark ? 1 : 0,
                 },
               ]}
@@ -142,7 +182,7 @@ export default function RootLayout() {
             </Text>
             <ActivityIndicator
               size="large"
-              color={isDark ? '#60A5FA' : '#0F172A'}
+              color={isDark ? '#5EA8D6' : '#1C1E1C'}
               style={{ marginTop: 24 }}
             />
           </View>
@@ -152,7 +192,7 @@ export default function RootLayout() {
               screenOptions={{
                 headerShown: false,
                 animation: 'slide_from_right',
-                animationDuration: 180,
+                animationDuration: 120,
                 freezeOnBlur: true,
                 contentStyle: { backgroundColor: statusBarBackground },
               }}
@@ -183,8 +223,14 @@ export default function RootLayout() {
 
             <AppLockGate
               enabled={appLockEnabled}
-              pin={appLockPin}
+              biometricEnabled={biometricLockEnabled}
+              pinHash={appLockPinHash}
+              pinSalt={appLockPinSalt}
+              failedAttempts={appLockFailedAttempts}
+              lockedUntil={appLockLockedUntil}
               isDark={isDark}
+              onUnlock={handleUnlock}
+              onFailure={handleLockFailure}
             />
           </>
         )}
@@ -204,7 +250,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 20,
-    backgroundColor: '#0F172A',
+    backgroundColor: '#1C1E1C',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 14,
@@ -213,11 +259,11 @@ const styles = StyleSheet.create({
   logoBadgeText: {
     color: '#FFFFFF',
     fontSize: 30,
-    fontWeight: '900',
+    fontWeight: '700',
   },
   brandTitle: {
     fontSize: 26,
-    fontWeight: '900',
+    fontWeight: '700',
     letterSpacing: 3,
   },
   brandTagline: {

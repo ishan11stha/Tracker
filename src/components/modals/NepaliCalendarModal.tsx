@@ -50,13 +50,20 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
   selectedDateISO,
   onSelectDate,
   onClose,
-  accentColor = '#0F172A',
-  title = 'Select Date (मिति छान्नुहोस्)',
+  accentColor,
+  title,
   markedDates,
 }) => {
   const settings = useVaultStore((s) => s.settings);
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
+  const accent = accentColor ?? (isDark ? '#A9C0D4' : '#1C1E1C');
+  const onAccent = isDark ? '#101211' : '#FFFFFF';
+  const resolvedTitle =
+    title ??
+    (settings.preferredCalendar === 'BS'
+      ? 'Select Date (मिति छान्नुहोस्)'
+      : 'Select Date');
 
   const todayISO = useMemo(() => getNowInNPT().isoDate, []);
   const initialISO = selectedDateISO || todayISO;
@@ -184,9 +191,9 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
           {/* Header */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleWrap}>
-              <Calendar size={18} color={accentColor} />
+              <Calendar size={18} color={accent} />
               <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
-                {title}
+                {resolvedTitle}
               </Text>
             </View>
             <TouchableOpacity
@@ -205,26 +212,30 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
             style={[
               styles.selectedBanner,
               {
-                backgroundColor: isDark ? '#0F172A' : '#F8FAFC',
+                backgroundColor: isDark ? '#1C1E1C' : '#F5F3EE',
                 borderColor: theme.border,
               },
             ]}
           >
             <View style={{ flex: 1 }}>
               <Text style={[styles.bannerBS, { color: theme.textPrimary }]}>
-                {formatBSDateNepali(selectedBS, true)}
+                {calendarMode === 'BS'
+                  ? formatBSDateNepali(selectedBS, true)
+                  : formatADDateFull(initialISO)}
               </Text>
               <Text style={[styles.bannerAD, { color: theme.textSecondary }]}>
-                {formatBSDateEnglish(selectedBS, false)} • {formatADDateFull(initialISO)}
+                {calendarMode === 'BS'
+                  ? `${formatBSDateEnglish(selectedBS, false)} • ${formatADDateFull(initialISO)}`
+                  : `${initialISO} • Gregorian`}
               </Text>
             </View>
             <TouchableOpacity
               onPress={handleJumpToday}
-              style={[styles.todayPill, { borderColor: accentColor }]}
+              style={[styles.todayPill, { borderColor: accent }]}
             >
-              <RotateCcw size={12} color={accentColor} />
-              <Text style={[styles.todayPillText, { color: accentColor }]}>
-                आज / Today
+              <RotateCcw size={12} color={accent} />
+              <Text style={[styles.todayPillText, { color: accent }]}>
+                {calendarMode === 'BS' ? 'आज / Today' : 'Today'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -234,14 +245,14 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
             <View
               style={[
                 styles.modeToggle,
-                { backgroundColor: isDark ? '#0F172A' : '#F1F5F9' },
+                { backgroundColor: isDark ? '#252A25' : '#ECE8DE' },
               ]}
             >
               <TouchableOpacity
                 style={[
                   styles.modeBtn,
                   calendarMode === 'BS' && {
-                    backgroundColor: accentColor,
+                    backgroundColor: accent,
                   },
                 ]}
                 onPress={() => setCalendarMode('BS')}
@@ -251,18 +262,18 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                     styles.modeBtnText,
                     {
                       color:
-                        calendarMode === 'BS' ? '#FFFFFF' : theme.textSecondary,
+                        calendarMode === 'BS' ? onAccent : theme.textSecondary,
                     },
                   ]}
                 >
-                  बि.सं. (BS)
+                  {calendarMode === 'BS' ? 'बि.सं. (BS)' : 'BS'}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
                   styles.modeBtn,
                   calendarMode === 'AD' && {
-                    backgroundColor: accentColor,
+                    backgroundColor: accent,
                   },
                 ]}
                 onPress={() => setCalendarMode('AD')}
@@ -272,11 +283,11 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                     styles.modeBtnText,
                     {
                       color:
-                        calendarMode === 'AD' ? '#FFFFFF' : theme.textSecondary,
+                        calendarMode === 'AD' ? onAccent : theme.textSecondary,
                     },
                   ]}
                 >
-                  ई.सं. (AD)
+                  {calendarMode === 'BS' ? 'ई.सं. (AD)' : 'AD'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -334,7 +345,7 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
               style={[
                 styles.yearPickerBox,
                 {
-                  backgroundColor: isDark ? '#0F172A' : '#F8FAFC',
+                  backgroundColor: isDark ? '#1C1E1C' : '#F5F3EE',
                   borderColor: theme.border,
                 },
               ]}
@@ -358,8 +369,8 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                       style={[
                         styles.yearChip,
                         {
-                          backgroundColor: isActive ? accentColor : 'transparent',
-                          borderColor: isActive ? accentColor : theme.border,
+                          backgroundColor: isActive ? accent : 'transparent',
+                          borderColor: isActive ? accent : theme.border,
                         },
                       ]}
                     >
@@ -367,7 +378,7 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                         style={{
                           fontSize: 12,
                           fontWeight: '600',
-                          color: isActive ? '#FFFFFF' : theme.textPrimary,
+                          color: isActive ? onAccent : theme.textPrimary,
                         }}
                       >
                         {calendarMode === 'BS' ? `${toNepaliDigits(yr)} (${yr})` : yr}
@@ -393,8 +404,10 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                     styles.weekHeaderText,
                     {
                       color:
-                        wIdx === 6
-                          ? '#DC2626' // Saturday holiday in Nepal
+                        calendarMode === 'BS' && wIdx === 6
+                          ? isDark
+                            ? '#EB6F6A' // Saturday holiday in Nepal
+                            : '#BD342D'
                           : theme.textSecondary,
                     },
                   ]}
@@ -403,11 +416,11 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                     ? WEEKDAYS_SHORT_NE[wIdx]
                     : WEEKDAYS_SHORT_EN[wIdx]}
                 </Text>
-                <Text style={[styles.weekHeaderSub, { color: theme.textMuted }]}>
-                  {calendarMode === 'BS'
-                    ? WEEKDAYS_SHORT_EN[wIdx]
-                    : WEEKDAYS_SHORT_NE[wIdx]}
-                </Text>
+                {calendarMode === 'BS' ? (
+                  <Text style={[styles.weekHeaderSub, { color: theme.textMuted }]}>
+                    {WEEKDAYS_SHORT_EN[wIdx]}
+                  </Text>
+                ) : null}
               </View>
             ))}
           </View>
@@ -431,7 +444,7 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
               const secondaryText =
                 calendarMode === 'BS'
                   ? `${cell.adDay} ${AD_MONTHS_SHORT[cell.adMonth - 1].slice(0, 3)}`
-                  : toNepaliDigits(cell.bsDay);
+                  : '';
 
               return (
                 <TouchableOpacity
@@ -453,10 +466,10 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                       styles.dayInner,
                       isToday && {
                         borderWidth: 1.5,
-                        borderColor: accentColor,
+                        borderColor: accent,
                       },
                       isSelected && {
-                        backgroundColor: accentColor,
+                        backgroundColor: accent,
                       },
                     ]}
                   >
@@ -465,36 +478,40 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                         styles.dayPrimaryText,
                         {
                           color: isSelected
-                            ? '#FFFFFF'
-                            : isSaturday
-                            ? '#DC2626'
-                            : theme.textPrimary,
+                            ? onAccent
+                            : calendarMode === 'BS' && isSaturday
+                              ? theme.expense
+                              : theme.textPrimary,
                         },
                       ]}
                     >
                       {primaryText}
                     </Text>
-                    <Text
-                      style={[
-                        styles.daySecondaryText,
-                        {
-                          color: isSelected
-                            ? 'rgba(255,255,255,0.85)'
-                            : theme.textMuted,
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {secondaryText}
-                    </Text>
+                    {secondaryText ? (
+                      <Text
+                        style={[
+                          styles.daySecondaryText,
+                          {
+                            color: isSelected
+                              ? isDark
+                                ? 'rgba(18, 20, 18, 0.72)'
+                                : 'rgba(255, 255, 255, 0.85)'
+                              : theme.textMuted,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {secondaryText}
+                      </Text>
+                    ) : null}
                     {marker && marker.count > 0 && (
                       <View
                         style={[
                           styles.markerDot,
                           {
                             backgroundColor: isSelected
-                              ? '#FFFFFF'
-                              : marker.color || accentColor,
+                              ? onAccent
+                              : marker.color || accent,
                           },
                         ]}
                       />
@@ -511,12 +528,16 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
               onPress={onClose}
               style={[
                 styles.confirmBtn,
-                { backgroundColor: accentColor },
+                { backgroundColor: accent },
               ]}
             >
-              <Check size={16} color="#FFFFFF" />
-              <Text style={styles.confirmBtnText}>
-                Confirm Date ({formatBSDateNepali(selectedBS, false)})
+              <Check size={16} color={onAccent} />
+              <Text style={[styles.confirmBtnText, { color: onAccent }]}>
+                Confirm Date (
+                {calendarMode === 'BS'
+                  ? formatBSDateNepali(selectedBS, false)
+                  : formatADDateFull(initialISO)}
+                )
               </Text>
             </TouchableOpacity>
           </View>
@@ -657,7 +678,7 @@ const styles = StyleSheet.create({
   weekHeaderRow: {
     flexDirection: 'row',
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: '#DDD8CD',
     paddingBottom: 6,
     marginBottom: 6,
   },

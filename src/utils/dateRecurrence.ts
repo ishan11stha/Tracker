@@ -4,6 +4,7 @@ import type {
   WeekdayRecurrenceKey,
 } from '../types';
 
+
 const WEEKDAY_INDEX_MAP: Record<WeekdayRecurrenceKey, number> = {
   sunday: 0,
   monday: 1,
@@ -195,6 +196,153 @@ export function computeNextOccurrenceDate(
   }
 
   return null;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Builds the next batch of concrete notification timestamps for a reminder.
+ *
+ * Android cannot run JavaScript while the app is killed, so a single DATE
+ * trigger would leave recurring reminders silent after their first alert.
+ * This planner produces a rolling horizon of real NPT occurrences (including
+ * clamped monthly/yearly dates) that the app refreshes on launch.
+ */
+export function buildReminderOccurrenceDates(
+  reminder: Pick<
+    ReminderItem,
+    | 'dateISO'
+    | 'timeString'
+    | 'recurrence'
+    | 'completedDates'
+    | 'cancelledDates'
+    | 'isCompleted'
+    | 'isCancelled'
+  >,
+  options: {
+    now?: Date;
+    maxOccurrences?: number;
+    horizonDays?: number;
+    useLocalTime?: boolean;
+  } = {}
+): Date[] {
+  const realNow = options.now || new Date();
+  const useLocalTime = Boolean(options.useLocalTime);
+  // Shift virtual clock into NPT when planning in device-local time (AD mode),
+  // then shift every resulting trigger Date back to exact device-local UTC.
+  const localOffsetMin = -realNow.getTimezoneOffset();
+  const tzShiftMs = useLocalTime ? (345 - localOffsetMin) * 60_000 : 0;
+  const now = tzShiftMs !== 0 ? new Date(realNow.getTime() + tzShiftMs) : realNow;
+  const toRealDate = (d: Date) =>
+    tzShiftMs !== 0 ? new Date(d.getTime() - tzShiftMs) : d;
+
+  const recurrence = (reminder.recurrence || 'none').trim().toLowerCase();
+  const maxOccurrences = Math.max(1, Math.floor(options.maxOccurrences ?? 40));
+
+  if (reminder.isCancelled) return [];
+  if (recurrence === 'none') {
+    if (reminder.isCompleted) return [];
+    const single = computeNextOccurrenceDate(
+      reminder.dateISO,
+      reminder.timeString,
+      'none',
+      now
+    );
+    return single ? [toRealDate(single)] : [];
+  }
+
+  const defaultHorizon =
+    recurrence === 'yearly'
+      ? 1200
+      : recurrence === 'monthly'
+        ? 430
+        : recurrence === 'weekly'
+          ? 120
+          : 45;
+  const horizonDays = Math.max(1, options.horizonDays ?? defaultHorizon);
+  const untilMs = now.getTime() + horizonDays * DAY_MS;
+  const skipped = new Set([
+    ...(reminder.completedDates || []),
+    ...Object.keys(reminder.cancelledDates || {}),
+  ]);
+  const dates: Date[] = [];
+  let cursor = now;
+
+  // Six iterations beyond the requested count allow skipped/completed dates
+  // without turning a malformed recurrence into an infinite loop.
+  for (let guard = 0; guard < maxOccurrences * 2 + 6; guard++) {
+    const next = computeNextOccurrenceDate(
+      reminder.dateISO,
+      reminder.timeString,
+      reminder.recurrence,
+      cursor
+    );
+    if (!next || next.getTime() > untilMs) break;
+
+    // Advance past the current minute so the "same minute = +2 seconds" rule
+    // cannot produce duplicate 2-second occurrences while planning.
+    cursor = new Date(next.getTime() + 61_000);
+
+    if (!skipped.has(formatDateToNPTISO(next))) {
+      dates.push(toRealDate(next));
+      if (dates.length >= maxOccurrences) break;
+    }
+  }
+
+  return dates;
+}
+
+/**
+ * Shared overdue rule used by Home and the Reminders screen.
+ * A repeating reminder counts as overdue only for today's uncompleted
+ * occurrence after its time has passed; future occurrences are not overdue.
+ */
+export function isReminderOverdueOnDate(
+  reminder: Pick<
+    ReminderItem,
+    | 'dateISO'
+    | 'timeString'
+    | 'recurrence'
+    | 'isCompleted'
+    | 'completedDates'
+    | 'isCancelled'
+    | 'cancelledDates'
+  >,
+  now: Date = new Date()
+): boolean {
+  const todayISO = formatDateToNPTISO(now);
+  const recurrence = (reminder.recurrence || 'none').trim().toLowerCase();
+  if (reminder.isCancelled) return false;
+  const completedOrCancelledToday =
+    recurrence === 'none'
+      ? Boolean(reminder.isCompleted)
+      : (reminder.completedDates || []).includes(todayISO) ||
+        Boolean(reminder.cancelledDates?.[todayISO]);
+  if (completedOrCancelledToday) return false;
+  if (reminder.dateISO > todayISO) return false;
+
+  if (recurrence === 'none') {
+    return getNPTTargetDate(reminder.dateISO, reminder.timeString).getTime() <
+      now.getTime() - 60_000;
+  }
+
+  // A repeating series is scheduled today if the planner, started one minute
+  // before today, returns today's date. This reuses the exact recurrence rules
+  // instead of maintaining a second weekdays/monthly implementation.
+  const justBeforeToday = new Date(
+    getNPTTargetDate(todayISO, '00:00').getTime() - 60_000
+  );
+  const next = computeNextOccurrenceDate(
+    reminder.dateISO,
+    reminder.timeString,
+    reminder.recurrence,
+    justBeforeToday
+  );
+  if (!next || formatDateToNPTISO(next) !== todayISO) return false;
+  return (
+    getNPTTargetDate(todayISO, reminder.timeString).getTime() <
+    now.getTime() - 60_000
+  );
 }
 
 /**

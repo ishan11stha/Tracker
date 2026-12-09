@@ -32,7 +32,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useVaultStore } from '../../store/useVaultStore';
 import { getThemeColors } from '../../theme/colors';
 import { LAYOUT } from '../../theme/layout';
-import { adToBs, formatBSDateNepali, getNowInNPT } from '../../utils/nepaliDate';
+import { adToBs, formatADDateFull, formatBSDateNepali, getNowInNPT } from '../../utils/nepaliDate';
 import { sanitizeDecimalInput } from '../../utils/numberInput';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
@@ -67,6 +67,42 @@ interface SavingsGoalFormModalProps {
   onClose: () => void;
 }
 
+
+const GOAL_LIGHT_ACCENTS: Record<string, string> = {
+  '#A65B52': '#BD342D',
+  '#B47A8C': '#8A4E63',
+  '#94566A': '#8A4E63',
+  '#9C7A4A': '#80603A',
+  '#7C5F3A': '#80603A',
+  '#5D7894': '#1C5D7A',
+  '#52708B': '#1C5D7A',
+  '#4F6478': '#1C5D7A',
+  '#4F726C': '#3A726A',
+  '#7A6882': '#8E520E',
+  '#3D7956': '#1B6B4A',
+  '#3F7A72': '#3A726A',
+};
+
+const GOAL_DARK_ACCENTS: Record<string, string> = {
+  '#1B6B4A': '#4CC38A',
+  '#52708B': '#5EA8D6',
+  '#5D7894': '#5EA8D6',
+  '#7A6882': '#E5A94E',
+  '#BD342D': '#EB6F6A',
+  '#A65B52': '#EB6F6A',
+  '#3A726A': '#B7DDD5',
+  '#3F7A72': '#B7DDD5',
+  '#7C5F3A': '#C4A46E',
+  '#9C7A4A': '#C4A46E',
+  '#5B5E7A': '#A9B0CE',
+  '#1C5D7A': '#5EA8D6',
+  '#4F6478': '#5EA8D6',
+  '#4F726C': '#B7DDD5',
+  '#3D7956': '#4CC38A',
+  '#94566A': '#D8A6B4',
+  '#B47A8C': '#D8A6B4',
+};
+
 export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
   visible,
   editingGoal = null,
@@ -83,6 +119,12 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
     );
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
+  const displayColor = (color: string): string => {
+    const key = color.toUpperCase();
+    return isDark
+      ? GOAL_DARK_ACCENTS[key] ?? '#E5A94E'
+      : GOAL_LIGHT_ACCENTS[key] ?? color;
+  };
 
   const [title, setTitle] = useState('');
   const [targetInput, setTargetInput] = useState('');
@@ -91,7 +133,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
   const [savedValue, setSavedValue] = useState(0);
   const [targetDateISO, setTargetDateISO] = useState<string>('');
   const [selectedIcon, setSelectedIcon] = useState<SavingsGoalIcon>('shield');
-  const [selectedColor, setSelectedColor] = useState<string>('#10B981');
+  const [selectedColor, setSelectedColor] = useState<string>('#1B6B4A');
   const [showCalendar, setShowCalendar] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -115,7 +157,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
         setSavedValue(0);
         setTargetDateISO('');
         setSelectedIcon('shield');
-        setSelectedColor('#10B981');
+        setSelectedColor('#1B6B4A');
       }
     }
   }, [visible, editingGoal]);
@@ -179,7 +221,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
               borderRadius: 2,
               alignSelf: 'center',
               marginBottom: 10,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#CBD5E1',
+              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#D7D8D0',
             }}
           />
           <View style={styles.headerRow}>
@@ -293,19 +335,21 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
                         styles.presetChip,
                         {
                           backgroundColor: active
-                            ? `${preset.color}20`
+                            ? `${displayColor(preset.color)}20`
                             : theme.inputBg,
-                          borderColor: active ? preset.color : theme.border,
+                          borderColor: active
+                            ? displayColor(preset.color)
+                            : theme.border,
                         },
                       ]}
                     >
-                      {renderGoalIcon(preset.icon, preset.color, 17)}
+                      {renderGoalIcon(preset.icon, displayColor(preset.color), 17)}
                       <Text
                         style={[
                           styles.presetLabel,
                           {
                             color: active
-                              ? preset.color
+                              ? displayColor(preset.color)
                               : theme.textSecondary,
                           },
                         ]}
@@ -332,7 +376,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
                 </Text>
                 {targetDateISO ? (
                   <TouchableOpacity onPress={() => setTargetDateISO('')}>
-                    <Text style={styles.clearDateText}>Clear</Text>
+                    <Text style={[styles.clearDateText, { color: theme.expense }]}>Clear</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -347,7 +391,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
                   },
                 ]}
               >
-                <Calendar size={16} color={selectedColor} />
+                <Calendar size={16} color={displayColor(selectedColor)} />
                 <Text
                   style={[
                     styles.pickerMainText,
@@ -359,14 +403,16 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
                   ]}
                 >
                   {targetDateISO
-                    ? `${formatBSDateNepali(adToBs(targetDateISO), false)} (${targetDateISO})`
+                    ? settings.preferredCalendar === 'BS'
+                      ? `${formatBSDateNepali(adToBs(targetDateISO), false)} (${targetDateISO})`
+                      : formatADDateFull(targetDateISO)
                     : 'No target date set (tap to choose)'}
                 </Text>
               </TouchableOpacity>
             </View>
 
             {errorMsg ? (
-              <Text style={styles.errorText}>{errorMsg}</Text>
+              <Text style={[styles.errorText, { color: theme.expense }]}>{errorMsg}</Text>
             ) : null}
 
             <TouchableOpacity
@@ -375,13 +421,18 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
               style={[
                 styles.submitBtn,
                 {
-                  backgroundColor: selectedColor,
+                  backgroundColor: displayColor(selectedColor),
                   opacity: isSubmitting ? 0.6 : 1,
                 },
               ]}
             >
-              <Check size={18} color="#FFFFFF" />
-              <Text style={styles.submitBtnText}>
+              <Check size={18} color={isDark ? '#0E0F12' : '#FFFFFF'} />
+              <Text
+                style={[
+                  styles.submitBtnText,
+                  { color: isDark ? '#0E0F12' : '#FFFFFF' },
+                ]}
+              >
                 {editingGoal ? 'Update Goal' : 'Create Goal'}
               </Text>
             </TouchableOpacity>
@@ -393,7 +444,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
           selectedDateISO={targetDateISO || todayISO}
           onSelectDate={(iso) => setTargetDateISO(iso)}
           onClose={() => setShowCalendar(false)}
-          accentColor={selectedColor}
+          accentColor={displayColor(selectedColor)}
           title="Select Target Date"
         />
       </KeyboardAvoidingView>
@@ -434,7 +485,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   closeBtn: {
     padding: 4,
@@ -464,7 +515,7 @@ const styles = StyleSheet.create({
   clearDateText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#EF4444',
+    color: '#BD342D',
   },
   textInput: {
     borderWidth: 1,
@@ -507,7 +558,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   errorText: {
-    color: '#DC2626',
+    color: '#BD342D',
     fontSize: 12,
     fontWeight: '700',
     marginBottom: 10,
@@ -524,6 +575,6 @@ const styles = StyleSheet.create({
   submitBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

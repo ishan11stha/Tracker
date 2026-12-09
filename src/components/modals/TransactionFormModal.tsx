@@ -14,19 +14,25 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Repeat,
   X,
 } from 'lucide-react-native';
 import {
   AccountScope,
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
-  PAYMENT_METHODS,
   PaymentMethod,
   Transaction,
+  TransactionRecurrence,
   TransactionType,
+  getOrderedPaymentMethods,
+  isTransferTransaction,
   transactionSchema,
 } from '../../types';
 import { useShallow } from 'zustand/react/shallow';
@@ -40,11 +46,13 @@ import {
   getNowInNPT,
 } from '../../utils/nepaliDate';
 import { sanitizeDecimalInput } from '../../utils/numberInput';
+import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 interface TransactionFormModalProps {
   visible: boolean;
   initialType?: TransactionType;
+  initialTransfer?: boolean;
   editingTransaction?: Transaction | null;
   onClose: () => void;
 }
@@ -56,31 +64,49 @@ interface TransactionFormValues {
   category: string;
   dateISO: string;
   paymentMethod: PaymentMethod;
+  accountId?: string;
+  toAccountId?: string;
   accountScope?: AccountScope;
+  recurrence?: TransactionRecurrence;
   description: string;
 }
 
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   visible,
   initialType = 'expense',
+  initialTransfer = false,
   editingTransaction = null,
   onClose,
 }) => {
-  const { settings, addTransaction, editTransaction, isSubmitting } =
-    useVaultStore(
-      useShallow((s) => ({
-        settings: s.settings,
-        addTransaction: s.addTransaction,
-        editTransaction: s.editTransaction,
-        isSubmitting: s.isSubmitting,
-      }))
-    );
+  const {
+    settings,
+    updateSettings,
+    accounts,
+    addTransaction,
+    editTransaction,
+    isSubmitting,
+  } = useVaultStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      updateSettings: s.updateSettings,
+      accounts: s.accounts,
+      addTransaction: s.addTransaction,
+      editTransaction: s.editTransaction,
+      isSubmitting: s.isSubmitting,
+    }))
+  );
   const isDark = settings.theme === 'dark';
+  const isBS = settings.preferredCalendar === 'BS';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('money', isDark);
 
   const [showCalendar, setShowCalendar] = useState(false);
   const [amountInput, setAmountInput] = useState('');
+  const [isTransferMode, setIsTransferMode] = useState(false);
+  const [fromAccountId, setFromAccountId] = useState<string>('');
+  const [toAccountId, setToAccountId] = useState<string>('');
+  const [transferError, setTransferError] = useState<string>('');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   const todayISO = getNowInNPT().isoDate;
 
@@ -104,6 +130,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       dateISO: todayISO,
       paymentMethod: 'Cash',
       accountScope: 'Personal',
+      recurrence: 'none',
       description: '',
     },
   });
@@ -113,10 +140,18 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   const currentCategory = watch('category');
   const currentPayment = watch('paymentMethod');
   const currentScope = watch('accountScope') || 'Personal';
+  const currentRecurrence = watch('recurrence') || 'none';
 
   useEffect(() => {
     if (visible) {
+      setTransferError('');
+      const defaultFrom = accounts[0]?.id || '';
+      const defaultTo = accounts[1]?.id || accounts[0]?.id || '';
       if (editingTransaction) {
+        const editingTransfer = isTransferTransaction(editingTransaction);
+        setIsTransferMode(editingTransfer);
+        setFromAccountId(editingTransaction.accountId || defaultFrom);
+        setToAccountId(editingTransaction.toAccountId || defaultTo);
         reset({
           type: editingTransaction.type,
           title: editingTransaction.title,
@@ -124,47 +159,117 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
           category: editingTransaction.category,
           dateISO: editingTransaction.dateISO,
           paymentMethod: editingTransaction.paymentMethod,
+          accountId: editingTransaction.accountId || undefined,
+          toAccountId: editingTransaction.toAccountId || undefined,
           accountScope: editingTransaction.accountScope || 'Personal',
+          recurrence: editingTransaction.recurrence || 'none',
           description: editingTransaction.description || '',
         });
         setAmountInput(String(editingTransaction.amount));
+        setShowMoreOptions(
+          Boolean(
+            (editingTransaction.recurrence &&
+              editingTransaction.recurrence !== 'none') ||
+              editingTransaction.description?.trim()
+          )
+        );
       } else {
-        const defaultCat =
-          initialType === 'income'
+        const startTransfer = Boolean(initialTransfer && accounts.length >= 2);
+        setIsTransferMode(startTransfer);
+        setFromAccountId(defaultFrom);
+        setToAccountId(defaultTo);
+        const defaultCat = startTransfer
+          ? 'Transfer'
+          : initialType === 'income'
             ? INCOME_CATEGORIES[0]
             : EXPENSE_CATEGORIES[0];
         reset({
-          type: initialType,
-          title: '',
+          type: startTransfer ? 'expense' : initialType,
+          title: startTransfer ? 'Wallet Transfer' : '',
           amount: 0,
           category: defaultCat,
           dateISO: getNowInNPT().isoDate,
           paymentMethod: 'Cash',
+          accountId: undefined,
+          toAccountId: undefined,
           accountScope: 'Personal',
+          recurrence: 'none',
           description: '',
         });
         setAmountInput('');
+        setShowMoreOptions(false);
       }
     }
-  }, [visible, editingTransaction, initialType, reset]);
+  }, [visible, editingTransaction, initialType, initialTransfer, accounts, reset]);
 
-  const categories =
+  const defaultCategories =
     currentType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const categoryScope = currentType === 'income' ? 'income' : 'expense';
+  const categories = settings.customCategories?.[categoryScope] ?? defaultCategories;
+  const defaultPayments = getOrderedPaymentMethods(settings.currency);
+  const paymentMethods = settings.customPaymentMethods ?? defaultPayments;
 
-  const handleTypeSwitch = (nextType: TransactionType) => {
-    setValue('type', nextType);
-    const list = nextType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-    if (!list.includes(currentCategory)) {
+  const handleTypeSwitch = (nextMode: 'income' | 'expense' | 'transfer') => {
+    setTransferError('');
+    if (nextMode === 'transfer') {
+      setIsTransferMode(true);
+      setValue('type', 'expense');
+      setValue('category', 'Transfer');
+      if (!watch('title').trim()) {
+        setValue('title', 'Wallet Transfer');
+      }
+      if (!fromAccountId && accounts[0]) setFromAccountId(accounts[0].id);
+      if ((!toAccountId || toAccountId === fromAccountId) && accounts.length > 1) {
+        const alt = accounts.find((a) => a.id !== (fromAccountId || accounts[0]?.id));
+        if (alt) setToAccountId(alt.id);
+      }
+      return;
+    }
+    setIsTransferMode(false);
+    setValue('type', nextMode);
+    const list = nextMode === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    const otherList =
+      nextMode === 'income' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+    if (otherList.includes(currentCategory) || currentCategory === 'Transfer') {
       setValue('category', list[0]);
+    }
+    if (watch('title') === 'Wallet Transfer') {
+      setValue('title', '');
     }
   };
 
   const onSubmit = async (values: TransactionFormValues) => {
     try {
-      if (editingTransaction) {
-        await editTransaction(editingTransaction.id, values);
+      if (isTransferMode) {
+        if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+          setTransferError('Choose two different wallets for a transfer.');
+          return;
+        }
+        const srcAcc = accounts.find((a) => a.id === fromAccountId);
+        const payload: TransactionFormValues = {
+          ...values,
+          type: 'expense',
+          category: 'Transfer',
+          accountId: fromAccountId,
+          toAccountId,
+          accountScope: srcAcc?.scope || 'Personal',
+          paymentMethod: srcAcc?.paymentMethod || values.paymentMethod,
+        };
+        if (editingTransaction) {
+          await editTransaction(editingTransaction.id, payload);
+        } else {
+          await addTransaction(payload);
+        }
       } else {
-        await addTransaction(values);
+        const payload: TransactionFormValues = {
+          ...values,
+          toAccountId: undefined,
+        };
+        if (editingTransaction) {
+          await editTransaction(editingTransaction.id, payload);
+        } else {
+          await addTransaction(payload);
+        }
       }
       onClose();
     } catch {
@@ -199,7 +304,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               borderRadius: 2,
               alignSelf: 'center',
               marginBottom: 10,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#CBD5E1',
+              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#D7D8D0',
             }}
           />
           {/* Header */}
@@ -207,9 +312,15 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
             <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
               {editingTransaction
                 ? 'Edit Transaction'
-                : currentType === 'income'
-                ? 'Add Income (आम्दानी)'
-                : 'Add Expense (खर्च)'}
+                : isTransferMode
+                  ? 'Wallet Transfer'
+                  : currentType === 'income'
+                    ? isBS
+                      ? 'Add Income (आम्दानी)'
+                      : 'Add Income'
+                    : isBS
+                      ? 'Add Expense (खर्च)'
+                      : 'Add Expense'}
             </Text>
             <TouchableOpacity
               onPress={onClose}
@@ -227,7 +338,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
-            {/* Income / Expense Switcher */}
+            {/* Income / Expense / Transfer Switcher */}
             <View
               style={[
                 styles.typeToggleRow,
@@ -237,58 +348,107 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               <TouchableOpacity
                 style={[
                   styles.typeBtn,
-                  currentType === 'income' && {
-                    backgroundColor: '#16A34A',
-                  },
+                  !isTransferMode &&
+                    currentType === 'income' && {
+                      backgroundColor: '#1B6B4A',
+                    },
                 ]}
                 onPress={() => handleTypeSwitch('income')}
               >
                 <ArrowDownLeft
-                  size={16}
-                  color={currentType === 'income' ? '#FFFFFF' : '#16A34A'}
+                  size={15}
+                  color={
+                    !isTransferMode && currentType === 'income'
+                      ? '#FFFFFF'
+                      : isDark
+                        ? '#4CC38A'
+                        : '#1B6B4A'
+                  }
                 />
                 <Text
                   style={[
                     styles.typeBtnText,
                     {
                       color:
-                        currentType === 'income'
+                        !isTransferMode && currentType === 'income'
                           ? '#FFFFFF'
                           : theme.textSecondary,
                     },
                   ]}
                 >
-                  Income (आम्दानी)
+                  Income
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={[
                   styles.typeBtn,
-                  currentType === 'expense' && {
-                    backgroundColor: '#DC2626',
-                  },
+                  !isTransferMode &&
+                    currentType === 'expense' && {
+                      backgroundColor: '#BD342D',
+                    },
                 ]}
                 onPress={() => handleTypeSwitch('expense')}
               >
                 <ArrowUpRight
-                  size={16}
-                  color={currentType === 'expense' ? '#FFFFFF' : '#DC2626'}
+                  size={15}
+                  color={
+                    !isTransferMode && currentType === 'expense'
+                      ? '#FFFFFF'
+                      : isDark
+                        ? '#EB6F6A'
+                        : '#BD342D'
+                  }
                 />
                 <Text
                   style={[
                     styles.typeBtnText,
                     {
                       color:
-                        currentType === 'expense'
+                        !isTransferMode && currentType === 'expense'
                           ? '#FFFFFF'
                           : theme.textSecondary,
                     },
                   ]}
                 >
-                  Expense (खर्च)
+                  Expense
                 </Text>
               </TouchableOpacity>
+
+              {accounts.length >= 2 ? (
+                <TouchableOpacity
+                  style={[
+                    styles.typeBtn,
+                    isTransferMode && {
+                      backgroundColor: '#1C5D7A',
+                    },
+                  ]}
+                  onPress={() => handleTypeSwitch('transfer')}
+                >
+                  <ArrowLeftRight
+                    size={15}
+                    color={
+                      isTransferMode
+                        ? '#FFFFFF'
+                        : isDark
+                          ? '#5EA8D6'
+                          : '#1C5D7A'
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.typeBtnText,
+                      {
+                        color: isTransferMode
+                          ? '#FFFFFF'
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    Transfer
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
 
             {/* Amount Field */}
@@ -301,7 +461,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   styles.amountInputWrap,
                   {
                     backgroundColor: theme.inputBg,
-                    borderColor: errors.amount ? '#DC2626' : theme.border,
+                    borderColor: errors.amount ? '#BD342D' : theme.border,
                   },
                 ]}
               >
@@ -310,7 +470,13 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                     styles.currencyPrefix,
                     {
                       color:
-                        currentType === 'income' ? '#16A34A' : '#DC2626',
+                        currentType === 'income'
+                          ? isDark
+                            ? '#4CC38A'
+                            : '#1B6B4A'
+                          : isDark
+                            ? '#EB6F6A'
+                            : '#BD342D',
                     },
                   ]}
                 >
@@ -332,7 +498,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                 />
               </View>
               {errors.amount && (
-                <Text style={styles.errorText}>{errors.amount.message}</Text>
+                <Text style={[styles.errorText, { color: theme.expense }]}>{errors.amount.message}</Text>
               )}
             </View>
 
@@ -359,21 +525,21 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.title ? '#DC2626' : theme.border,
+                        borderColor: errors.title ? '#BD342D' : theme.border,
                       },
                     ]}
                   />
                 )}
               />
               {errors.title && (
-                <Text style={styles.errorText}>{errors.title.message}</Text>
+                <Text style={[styles.errorText, { color: theme.expense }]}>{errors.title.message}</Text>
               )}
             </View>
 
-            {/* Nepali BS / AD Date Picker Trigger */}
+            {/* Date Picker Trigger */}
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Transaction Date (BS / AD) *
+                {isBS ? 'Transaction Date (BS / AD) *' : 'Transaction Date *'}
               </Text>
               <TouchableOpacity
                 onPress={() => setShowCalendar(true)}
@@ -390,61 +556,128 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   <Text
                     style={[styles.dateMainText, { color: theme.textPrimary }]}
                   >
-                    {formatBSDateNepali(bsDate, true)}
+                    {isBS
+                      ? formatBSDateNepali(bsDate, true)
+                      : formatADDateFull(currentDateISO || todayISO)}
                   </Text>
                   <Text
                     style={[styles.dateSubText, { color: theme.textSecondary }]}
                   >
-                    {formatADDateFull(currentDateISO || todayISO)}
+                    {isBS
+                      ? formatADDateFull(currentDateISO || todayISO)
+                      : currentDateISO || todayISO}
                   </Text>
                 </View>
-                <Text style={[styles.changeLink, { color: palette.accent }]}>
+                <Text style={[styles.changeLink, { color: palette.accentText }]}>
                   Change
                 </Text>
               </TouchableOpacity>
             </View>
 
-            {/* Category Chips */}
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Category *
-              </Text>
-              <View style={styles.chipsWrap}>
-                {categories.map((cat) => {
-                  const selected = currentCategory === cat;
-                  const activeColor =
-                    currentType === 'income' ? '#16A34A' : '#DC2626';
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() =>
-                        setValue('category', cat, { shouldValidate: true })
-                      }
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected
-                            ? activeColor
-                            : theme.inputBg,
-                          borderColor: selected ? activeColor : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          {
-                            color: selected ? '#FFFFFF' : theme.textPrimary,
-                          },
-                        ]}
-                      >
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            {/* Transfer Wallets vs Category & Payment Method */}
+            {isTransferMode ? (
+              <>
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>
+                    From Wallet *
+                  </Text>
+                  <View style={styles.chipsWrap}>
+                    {accounts.map((acc) => {
+                      const selected = fromAccountId === acc.id;
+                      return (
+                        <TouchableOpacity
+                          key={`from_${acc.id}`}
+                          onPress={() => {
+                            setFromAccountId(acc.id);
+                            setTransferError('');
+                          }}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: selected ? '#1C5D7A' : theme.inputBg,
+                              borderColor: selected ? '#1C5D7A' : theme.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              { color: selected ? '#FFFFFF' : theme.textPrimary },
+                            ]}
+                          >
+                            {acc.name} ({acc.scope})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>
+                    To Wallet *
+                  </Text>
+                  <View style={styles.chipsWrap}>
+                    {accounts.map((acc) => {
+                      const selected = toAccountId === acc.id;
+                      const disabled = acc.id === fromAccountId;
+                      return (
+                        <TouchableOpacity
+                          key={`to_${acc.id}`}
+                          disabled={disabled}
+                          onPress={() => {
+                            setToAccountId(acc.id);
+                            setTransferError('');
+                          }}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: selected ? '#1B6B4A' : theme.inputBg,
+                              borderColor: selected ? '#1B6B4A' : theme.border,
+                              opacity: disabled ? 0.4 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              { color: selected ? '#FFFFFF' : theme.textPrimary },
+                            ]}
+                          >
+                            {acc.name} ({acc.scope})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {transferError ? (
+                    <Text style={{ color: '#BD342D', fontSize: 12, marginTop: 6 }}>
+                      {transferError}
+                    </Text>
+                  ) : null}
+                </View>
+              </>
+            ) : (
+              <>
+            {/* Category Chips with + Custom & Edit mode */}
+            <CategorySelector
+              presets={categories}
+              defaultPresets={defaultCategories}
+              value={currentCategory}
+              onChange={(cat) => setValue('category', cat, { shouldValidate: true })}
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customCategories: {
+                    ...(settings.customCategories || {}),
+                    [categoryScope]: nextList,
+                  },
+                })
+              }
+              activeColor={currentType === 'income' ? theme.income : theme.expense}
+              onActiveColor="#FFFFFF"
+              theme={theme}
+              error={errors.category?.message}
+            />
 
             {/* Wallet / Ownership Scope */}
             <View style={styles.fieldGroup}>
@@ -454,7 +687,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               <View style={styles.chipsWrap}>
                 {(['Personal', 'Family'] as const).map((sc) => {
                   const selected = currentScope === sc;
-                  const activeCol = sc === 'Personal' ? '#2563EB' : '#7C3AED';
+                  const activeCol = sc === 'Personal' ? '#1C5D7A' : '#8E520E';
                   return (
                     <TouchableOpacity
                       key={sc}
@@ -487,20 +720,87 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               </View>
             </View>
 
-            {/* Payment Method Chips */}
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Payment Method *
+            {/* Payment Method Chips with + Custom & Edit mode */}
+            <CategorySelector
+              label="Payment Method *"
+              singularLabel="payment method"
+              placeholder="Enter custom payment method..."
+              presets={paymentMethods}
+              defaultPresets={defaultPayments}
+              value={currentPayment}
+              onChange={(pm) =>
+                setValue('paymentMethod', pm, { shouldValidate: true })
+              }
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customPaymentMethods: nextList,
+                })
+              }
+              activeColor={palette.accent}
+              onActiveColor={palette.onAccent}
+              theme={theme}
+              error={errors.paymentMethod?.message}
+            />
+              </>
+            )}
+
+            {/* Collapsible More Options (Repeat Schedule & Notes) */}
+            <TouchableOpacity
+              onPress={() => setShowMoreOptions((v) => !v)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                marginBottom: showMoreOptions ? 12 : 4,
+                borderRadius: 12,
+                borderWidth: 1,
+                backgroundColor: theme.inputBg,
+                borderColor: theme.border,
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showMoreOptions }}
+            >
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                  color: theme.textSecondary,
+                }}
+              >
+                More options (Repeat, Notes)
               </Text>
+              {showMoreOptions ? (
+                <ChevronUp size={16} color={theme.textSecondary} />
+              ) : (
+                <ChevronDown size={16} color={theme.textSecondary} />
+              )}
+            </TouchableOpacity>
+
+            {showMoreOptions && (
+              <>
+            {/* Repeat Schedule (Recurring Bills / Salary / Transfers) */}
+            <View style={styles.fieldGroup}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <Repeat size={13} color={theme.textSecondary} />
+                <Text style={[styles.label, { color: theme.textSecondary, marginBottom: 0 }]}>
+                  Repeat Schedule
+                </Text>
+              </View>
               <View style={styles.chipsWrap}>
-                {PAYMENT_METHODS.map((pm) => {
-                  const selected = currentPayment === pm;
+                {(
+                  [
+                    { key: 'none', label: 'One-Time' },
+                    { key: 'weekly', label: 'Weekly' },
+                    { key: 'monthly', label: 'Monthly' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = currentRecurrence === opt.key;
                   return (
                     <TouchableOpacity
-                      key={pm}
-                      onPress={() =>
-                        setValue('paymentMethod', pm, { shouldValidate: true })
-                      }
+                      key={opt.key}
+                      onPress={() => setValue('recurrence', opt.key)}
                       style={[
                         styles.chip,
                         {
@@ -515,11 +815,13 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                         style={[
                           styles.chipText,
                           {
-                            color: selected ? '#FFFFFF' : theme.textPrimary,
+                            color: selected
+                              ? palette.onAccent
+                              : theme.textPrimary,
                           },
                         ]}
                       >
-                        {pm}
+                        {opt.label}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -555,6 +857,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                 )}
               />
             </View>
+              </>
+            )}
 
             {/* Submit Button */}
             <TouchableOpacity
@@ -565,8 +869,11 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               style={[
                 styles.submitBtn,
                 {
-                  backgroundColor:
-                    currentType === 'income' ? '#16A34A' : '#DC2626',
+                  backgroundColor: isTransferMode
+                    ? theme.info
+                    : currentType === 'income'
+                      ? theme.income
+                      : theme.expense,
                   opacity: isSubmitting ? 0.6 : 1,
                 },
               ]}
@@ -575,9 +882,11 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               <Text style={styles.submitBtnText}>
                 {editingTransaction
                   ? 'Update Transaction'
-                  : currentType === 'income'
-                  ? 'Save Income'
-                  : 'Save Expense'}
+                  : isTransferMode
+                    ? 'Save Transfer'
+                    : currentType === 'income'
+                      ? 'Save Income'
+                      : 'Save Expense'}
               </Text>
             </TouchableOpacity>
           </ScrollView>
@@ -590,7 +899,15 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
             setValue('dateISO', iso, { shouldValidate: true })
           }
           onClose={() => setShowCalendar(false)}
-          accentColor={currentType === 'income' ? '#16A34A' : '#DC2626'}
+          accentColor={
+            currentType === 'income'
+              ? isDark
+                ? '#4CC38A'
+                : '#1B6B4A'
+              : isDark
+                ? '#EB6F6A'
+                : '#BD342D'
+          }
           title="Select Transaction Date"
         />
       </KeyboardAvoidingView>
@@ -631,7 +948,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   closeBtn: {
     padding: 4,
@@ -678,13 +995,13 @@ const styles = StyleSheet.create({
   },
   currencyPrefix: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
     marginRight: 8,
   },
   amountInput: {
     flex: 1,
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   textInput: {
     borderWidth: 1,
@@ -740,7 +1057,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   errorText: {
-    color: '#DC2626',
+    color: '#BD342D',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',
@@ -757,6 +1074,6 @@ const styles = StyleSheet.create({
   submitBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

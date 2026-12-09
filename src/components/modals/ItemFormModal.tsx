@@ -44,6 +44,7 @@ import {
   sanitizeDecimalInput,
   sanitizeIntegerInput,
 } from '../../utils/numberInput';
+import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 interface ItemFormModalProps {
@@ -69,14 +70,18 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   editingItem = null,
   onClose,
 }) => {
-  const { settings, addItem, editItem, isSubmitting } = useVaultStore(
-    useShallow((s) => ({
-      settings: s.settings,
-      addItem: s.addItem,
-      editItem: s.editItem,
-      isSubmitting: s.isSubmitting,
-    }))
-  );
+  const { settings, updateSettings, addItem, editItem, isSubmitting } =
+    useVaultStore(
+      useShallow((s) => ({
+        settings: s.settings,
+        updateSettings: s.updateSettings,
+        addItem: s.addItem,
+        editItem: s.editItem,
+        isSubmitting: s.isSubmitting,
+      }))
+    );
+  const itemCategories = settings.customCategories?.item ?? ITEM_CATEGORIES;
+  const itemStatuses = settings.customItemStatuses ?? ITEM_STATUSES;
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('items', isDark);
@@ -222,7 +227,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               borderRadius: 2,
               alignSelf: 'center',
               marginBottom: 10,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#CBD5E1',
+              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#D7D8D0',
             }}
           />
           <View style={styles.headerRow}>
@@ -245,43 +250,25 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
-            {/* Status Selector */}
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Item Status *
-              </Text>
-              <View style={styles.chipsWrap}>
-                {ITEM_STATUSES.map((st) => {
-                  const selected = currentStatus === st;
-                  return (
-                    <TouchableOpacity
-                      key={st}
-                      onPress={() =>
-                        setValue('status', st, { shouldValidate: true })
-                      }
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected
-                            ? palette.accent
-                            : theme.inputBg,
-                          borderColor: selected ? palette.accent : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
-                        ]}
-                      >
-                        {st}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            {/* Item Status with + Custom & Edit mode */}
+            <CategorySelector
+              label="Item Status *"
+              singularLabel="status"
+              placeholder="Enter custom status..."
+              presets={itemStatuses}
+              defaultPresets={ITEM_STATUSES}
+              value={currentStatus}
+              onChange={(st) => setValue('status', st, { shouldValidate: true })}
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customItemStatuses: nextList,
+                })
+              }
+              activeColor={palette.accent}
+              onActiveColor={palette.onAccent}
+              theme={theme}
+              error={errors.status?.message}
+            />
 
             {/* Item Name */}
             <View style={styles.fieldGroup}>
@@ -302,14 +289,14 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.name ? '#DC2626' : theme.border,
+                        borderColor: errors.name ? '#BD342D' : theme.border,
                       },
                     ]}
                   />
                 )}
               />
               {errors.name && (
-                <Text style={styles.errorText}>{errors.name.message}</Text>
+                <Text style={[styles.errorText, { color: theme.expense }]}>{errors.name.message}</Text>
               )}
             </View>
 
@@ -334,7 +321,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                           backgroundColor: theme.inputBg,
                           color: theme.textPrimary,
                           borderColor: errors.location
-                            ? '#DC2626'
+                            ? '#BD342D'
                             : theme.border,
                         },
                       ]}
@@ -342,7 +329,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                   )}
                 />
                 {errors.location && (
-                  <Text style={styles.errorText}>{errors.location.message}</Text>
+                  <Text style={[styles.errorText, { color: theme.expense }]}>{errors.location.message}</Text>
                 )}
               </View>
 
@@ -367,7 +354,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                     {
                       backgroundColor: theme.inputBg,
                       color: theme.textPrimary,
-                      borderColor: errors.quantity ? '#DC2626' : theme.border,
+                      borderColor: errors.quantity ? '#BD342D' : theme.border,
                     },
                   ]}
                 />
@@ -430,49 +417,31 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                     {formatADDateFull(currentDateISO || todayISO)}
                   </Text>
                 </View>
-                <Text style={[styles.changeLink, { color: palette.accent }]}>
+                <Text style={[styles.changeLink, { color: palette.accentText }]}>
                   Change
                 </Text>
               </TouchableOpacity>
             </View>
 
-            {/* Category */}
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Category *
-              </Text>
-              <View style={styles.chipsWrap}>
-                {ITEM_CATEGORIES.map((cat) => {
-                  const selected = currentCategory === cat;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() =>
-                        setValue('category', cat, { shouldValidate: true })
-                      }
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected
-                            ? palette.accent
-                            : theme.inputBg,
-                          borderColor: selected ? palette.accent : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
-                        ]}
-                      >
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            {/* Category with + Custom & Edit mode */}
+            <CategorySelector
+              presets={itemCategories}
+              defaultPresets={ITEM_CATEGORIES}
+              value={currentCategory}
+              onChange={(cat) => setValue('category', cat, { shouldValidate: true })}
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customCategories: {
+                    ...(settings.customCategories || {}),
+                    item: nextList,
+                  },
+                })
+              }
+              activeColor={palette.accent}
+              onActiveColor={palette.onAccent}
+              theme={theme}
+              error={errors.category?.message}
+            />
 
             {/* Item Photo / Image */}
             <View style={styles.fieldGroup}>
@@ -492,8 +461,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       { backgroundColor: theme.expenseBg },
                     ]}
                   >
-                    <Trash2 size={16} color="#DC2626" />
-                    <Text style={styles.removeImgText}>Remove Photo</Text>
+                    <Trash2 size={16} color={isDark ? '#EB6F6A' : '#BD342D'} />
+                    <Text style={[styles.removeImgText, { color: theme.expense }]}>Remove Photo</Text>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -608,8 +577,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                 },
               ]}
             >
-              <Check size={18} color="#FFFFFF" />
-              <Text style={styles.submitBtnText}>
+              <Check size={18} color={palette.onAccent} />
+              <Text style={[styles.submitBtnText, { color: palette.onAccent }]}>
                 {editingItem ? 'Update Item' : 'Save Item'}
               </Text>
             </TouchableOpacity>
@@ -664,7 +633,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   closeBtn: {
     padding: 4,
@@ -775,12 +744,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   removeImgText: {
-    color: '#DC2626',
+    color: '#BD342D',
     fontSize: 12,
     fontWeight: '700',
   },
   errorText: {
-    color: '#DC2626',
+    color: '#BD342D',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',
@@ -797,6 +766,6 @@ const styles = StyleSheet.create({
   submitBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

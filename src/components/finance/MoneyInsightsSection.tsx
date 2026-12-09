@@ -84,12 +84,12 @@ export const MoneyInsightsSection = React.memo(
               styles.goalsIconWrap,
               {
                 backgroundColor: isDark
-                  ? 'rgba(16, 185, 129, 0.16)'
-                  : '#ECFDF5',
+                  ? 'rgba(201, 227, 210, 0.16)'
+                  : '#EDF2EE',
               },
             ]}
           >
-            <Target size={19} color={isDark ? '#34D399' : '#059669'} />
+            <Target size={19} color={isDark ? '#4CC38A' : '#1B6B4A'} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.goalsBannerTitle, { color: theme.textPrimary }]}>
@@ -119,7 +119,7 @@ export const MoneyInsightsSection = React.memo(
           title="Personal vs Family Wallets"
           subtitle="Ownership split & individual account balances"
           isDark={isDark}
-          accentColor={isDark ? '#60A5FA' : '#2563EB'}
+          accentColor={isDark ? '#5EA8D6' : '#1C5D7A'}
           headerActionText="Manage"
           onHeaderActionPress={onPressManageWallets}
         >
@@ -136,8 +136,8 @@ export const MoneyInsightsSection = React.memo(
               style={[
                 styles.scopeDetailCard,
                 {
-                  backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
-                  borderColor: isDark ? '#334155' : '#E2E8F0',
+                  backgroundColor: isDark ? '#2B2F2C' : '#F5F3EE',
+                  borderColor: isDark ? '#2A2E37' : '#DDD8CD',
                 },
               ]}
             >
@@ -165,8 +165,8 @@ export const MoneyInsightsSection = React.memo(
               style={[
                 styles.scopeDetailCard,
                 {
-                  backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
-                  borderColor: isDark ? '#334155' : '#E2E8F0',
+                  backgroundColor: isDark ? '#2B2F2C' : '#F5F3EE',
+                  borderColor: isDark ? '#2A2E37' : '#DDD8CD',
                 },
               ]}
             >
@@ -245,15 +245,15 @@ export const MoneyInsightsSection = React.memo(
                 const barColor =
                   b.pct >= 100
                     ? isDark
-                      ? '#F87171'
-                      : '#DC2626'
+                      ? '#EB6F6A'
+                      : '#BD342D'
                     : b.pct >= 80
                       ? isDark
-                        ? '#FBBF24'
-                        : '#D97706'
+                        ? '#C4A46E'
+                        : '#80603A'
                       : isDark
-                        ? '#34D399'
-                        : '#059669';
+                        ? '#4CC38A'
+                        : '#1B6B4A';
                 return (
                   <TouchableOpacity
                     key={b.category}
@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
   },
   goalsBannerTitle: {
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   goalsBannerSub: {
     fontSize: 12,
@@ -351,7 +351,7 @@ const styles = StyleSheet.create({
   },
   scopeSubVal: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
   emptyBudgetText: {

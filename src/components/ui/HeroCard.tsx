@@ -9,8 +9,8 @@ import {
   ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { LAYOUT } from '../../theme/layout';
+import { getThemeColors } from '../../theme/colors';
 
 interface ScreenShellProps {
   backgroundColor: string;
@@ -49,50 +49,35 @@ interface HeroCardProps {
 }
 
 /**
- * Unified dark-slate Hero Card container shared across all 5 VAULT main tabs.
+ * Unified flat Hero Card shared across all 5 VAULT main tabs: a hairline
+ * border on warm paper, no gradient sheen and no neon glow.
  */
 export function HeroCard({
   isDark,
   children,
   style,
 }: HeroCardProps) {
+  const theme = getThemeColors(isDark);
   return (
     <View
       style={[
         styles.heroCard,
-        isDark
-          ? {
-              backgroundColor: '#151F32',
-              borderColor: '#26344E',
-              shadowOpacity: 0.16,
-            }
-          : {
-              backgroundColor: '#FFFFFF',
-              borderColor: '#E2E8F0',
-              shadowOpacity: 0.06,
-            },
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+          ...(isDark
+            ? {}
+            : {
+                shadowColor: '#1F1B16',
+                shadowOpacity: 0.04,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 2 },
+                elevation: 1,
+              }),
+        },
         style,
       ]}
     >
-      <View pointerEvents="none" style={styles.sheenLayer}>
-        <Svg width="100%" height="100%">
-          <Defs>
-            <RadialGradient id="vaultHeroSheen" cx="88%" cy="8%" r="72%">
-              <Stop
-                offset="0%"
-                stopColor={isDark ? '#38BDF8' : '#6366F1'}
-                stopOpacity={isDark ? '0.14' : '0.07'}
-              />
-              <Stop
-                offset="100%"
-                stopColor={isDark ? '#151F32' : '#FFFFFF'}
-                stopOpacity="0"
-              />
-            </RadialGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#vaultHeroSheen)" />
-        </Svg>
-      </View>
       {children}
     </View>
   );
@@ -121,17 +106,16 @@ export function HeroPillTabs<T extends string>({
   isDark = false,
   style,
 }: HeroPillTabsProps<T>) {
+  const theme = getThemeColors(isDark);
   return (
     <View
       style={[
         styles.pillBar,
-        isDark
-          ? { backgroundColor: 'rgba(255, 255, 255, 0.09)' }
-          : {
-              backgroundColor: '#F1F5F9',
-              borderWidth: 1,
-              borderColor: '#E2E8F0',
-            },
+        {
+          backgroundColor: theme.surfaceContainerHigh,
+          borderWidth: 1,
+          borderColor: theme.border,
+        },
         style,
       ]}
     >
@@ -147,7 +131,7 @@ export function HeroPillTabs<T extends string>({
             style={[
               styles.pillBtn,
               active && {
-                backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
+                backgroundColor: isDark ? '#F3F1EC' : '#1F1B16',
               },
             ]}
           >
@@ -156,13 +140,12 @@ export function HeroPillTabs<T extends string>({
               style={[
                 styles.pillText,
                 {
+                  fontWeight: active ? '700' : '600',
                   color: active
                     ? isDark
-                      ? '#0F172A'
-                      : '#FFFFFF'
-                    : isDark
-                      ? 'rgba(248,250,252,0.7)'
-                      : '#475569',
+                      ? '#0E0F12'
+                      : '#FFFDF9'
+                    : theme.textSecondary,
                 },
               ]}
             >
@@ -193,31 +176,19 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: LAYOUT.cardGap,
     overflow: 'hidden',
-    elevation: 4,
-    shadowColor: '#020617',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 14,
-  },
-  sheenLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
   },
   pillBar: {
     flexDirection: 'row',
     padding: 3,
-    borderRadius: 999,
+    borderRadius: 12,
     gap: 2,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
   },
   pillBtn: {
     flex: 1,
-    paddingVertical: 6.5,
+    paddingVertical: 7,
     paddingHorizontal: 6,
-    borderRadius: 999,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -226,6 +197,6 @@ const styles = StyleSheet.create({
   },
   pillText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

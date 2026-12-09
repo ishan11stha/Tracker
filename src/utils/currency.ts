@@ -153,7 +153,7 @@ export function getFinanceHealthMeta(score: number): {
 } {
   if (score >= 80) {
     return {
-      color: '#37A13B',
+      color: '#165E47',
       label: 'EXCELLENT',
       description:
         'Strong savings rate, healthy positive cash flow, and consistent habit & bill completion.',
@@ -161,7 +161,7 @@ export function getFinanceHealthMeta(score: number): {
   }
   if (score >= 60) {
     return {
-      color: '#2563EB',
+      color: '#24536E',
       label: 'GOOD',
       description:
         'Your cash flow and daily records are well balanced. Keep building your net savings buffer.',
@@ -169,14 +169,14 @@ export function getFinanceHealthMeta(score: number): {
   }
   if (score >= 40) {
     return {
-      color: '#D97706',
+      color: '#854F1A',
       label: 'FAIR',
       description:
         'Expenses are consuming a large share of income or some reminders need attention.',
     };
   }
   return {
-    color: '#EF4444',
+    color: '#A9322C',
     label: 'NEEDS ATTENTION',
     description:
       'Expenses currently exceed income or overdue reminders require immediate review.',

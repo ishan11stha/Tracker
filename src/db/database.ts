@@ -21,7 +21,7 @@ function getDefaultAccountsList(): Account[] {
       scope: 'Personal',
       initialBalance: 0,
       paymentMethod: 'Bank Transfer',
-      color: '#1E40AF',
+      color: '#38495A',
       createdAt: nowStamp,
       updatedAt: nowStamp,
     },
@@ -31,7 +31,7 @@ function getDefaultAccountsList(): Account[] {
       scope: 'Personal',
       initialBalance: 0,
       paymentMethod: 'Cash',
-      color: '#059669',
+      color: '#1B6B4A',
       createdAt: nowStamp,
       updatedAt: nowStamp,
     },
@@ -41,7 +41,7 @@ function getDefaultAccountsList(): Account[] {
       scope: 'Family',
       initialBalance: 0,
       paymentMethod: 'Bank Transfer',
-      color: '#7C3AED',
+      color: '#8E520E',
       createdAt: nowStamp,
       updatedAt: nowStamp,
     },
@@ -51,7 +51,7 @@ function getDefaultAccountsList(): Account[] {
       scope: 'Family',
       initialBalance: 0,
       paymentMethod: 'Cash',
-      color: '#D97706',
+      color: '#80603A',
       createdAt: nowStamp,
       updatedAt: nowStamp,
     },
@@ -171,6 +171,9 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       alertMode TEXT NOT NULL DEFAULT 'both',
       isCompleted INTEGER NOT NULL DEFAULT 0,
       completedDates TEXT DEFAULT '[]',
+      isCancelled INTEGER NOT NULL DEFAULT 0,
+      cancelReason TEXT DEFAULT '',
+      cancelledDates TEXT DEFAULT '{}',
       notificationId TEXT DEFAULT '',
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
@@ -184,7 +187,7 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       scope TEXT NOT NULL CHECK(scope IN ('Personal', 'Family')),
       initialBalance REAL NOT NULL DEFAULT 0,
       paymentMethod TEXT NOT NULL,
-      color TEXT DEFAULT '#1E40AF',
+      color TEXT DEFAULT '#38495A',
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
@@ -196,7 +199,7 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       savedAmount REAL NOT NULL DEFAULT 0,
       targetDateISO TEXT DEFAULT '',
       icon TEXT NOT NULL DEFAULT 'target',
-      color TEXT NOT NULL DEFAULT '#10B981',
+      color TEXT NOT NULL DEFAULT '#1B6B4A',
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
@@ -214,12 +217,37 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     // Column already exists
   }
   try {
+    await db.execAsync(`ALTER TABLE transactions ADD COLUMN toAccountId TEXT;`);
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.execAsync(`ALTER TABLE transactions ADD COLUMN recurrence TEXT DEFAULT 'none';`);
+  } catch {
+    // Column already exists
+  }
+  try {
     await db.execAsync(`ALTER TABLE reminders ADD COLUMN alertMode TEXT DEFAULT 'both';`);
   } catch {
     // Column already exists
   }
   try {
     await db.execAsync(`ALTER TABLE reminders ADD COLUMN completedDates TEXT DEFAULT '[]';`);
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.execAsync(`ALTER TABLE reminders ADD COLUMN isCancelled INTEGER NOT NULL DEFAULT 0;`);
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.execAsync(`ALTER TABLE reminders ADD COLUMN cancelReason TEXT DEFAULT '';`);
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.execAsync(`ALTER TABLE reminders ADD COLUMN cancelledDates TEXT DEFAULT '{}';`);
   } catch {
     // Column already exists
   }
@@ -267,7 +295,7 @@ export async function seedDefaultAccounts(db: SQLite.SQLiteDatabase): Promise<vo
         acc.scope,
         acc.initialBalance,
         acc.paymentMethod,
-        acc.color || '#1E40AF',
+        acc.color || '#38495A',
         acc.createdAt,
         acc.updatedAt,
       ]
@@ -332,17 +360,24 @@ export async function dbSaveSettings(settings: AppSettings): Promise<void> {
 // Transactions CRUD
 export async function dbGetAllTransactions(): Promise<Transaction[]> {
   const db = await getDatabase();
-  return await db.getAllAsync<Transaction>(
+  const rows = await db.getAllAsync<Transaction>(
     `SELECT * FROM transactions ORDER BY dateISO DESC, createdAt DESC`
   );
+  return rows.map((row) => ({
+    ...row,
+    accountId: row.accountId || undefined,
+    toAccountId: row.toAccountId || undefined,
+    recurrence: row.recurrence || 'none',
+    description: row.description || '',
+  }));
 }
 
 export async function dbInsertTransaction(txn: Transaction): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, accountScope, description, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, toAccountId, accountScope, recurrence, description, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         txn.id,
         txn.type,
@@ -352,7 +387,9 @@ export async function dbInsertTransaction(txn: Transaction): Promise<void> {
         txn.dateISO,
         txn.paymentMethod,
         txn.accountId || null,
+        txn.toAccountId || null,
         txn.accountScope || 'Personal',
+        txn.recurrence || 'none',
         txn.description,
         txn.createdAt,
         txn.updatedAt,
@@ -366,7 +403,7 @@ export async function dbUpdateTransaction(txn: Transaction): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `UPDATE transactions
-       SET type = ?, title = ?, amount = ?, category = ?, dateISO = ?, paymentMethod = ?, accountId = ?, accountScope = ?, description = ?, updatedAt = ?
+       SET type = ?, title = ?, amount = ?, category = ?, dateISO = ?, paymentMethod = ?, accountId = ?, toAccountId = ?, accountScope = ?, recurrence = ?, description = ?, updatedAt = ?
        WHERE id = ?`,
       [
         txn.type,
@@ -376,7 +413,9 @@ export async function dbUpdateTransaction(txn: Transaction): Promise<void> {
         txn.dateISO,
         txn.paymentMethod,
         txn.accountId || null,
+        txn.toAccountId || null,
         txn.accountScope || 'Personal',
+        txn.recurrence || 'none',
         txn.description,
         txn.updatedAt,
         txn.id,
@@ -411,7 +450,7 @@ export async function dbInsertAccount(account: Account): Promise<void> {
       account.scope,
       account.initialBalance,
       account.paymentMethod,
-      account.color || '#2563EB',
+      account.color || '#1C5D7A',
       account.createdAt,
       account.updatedAt,
     ]
@@ -429,7 +468,7 @@ export async function dbUpdateAccount(account: Account): Promise<void> {
       account.scope,
       account.initialBalance,
       account.paymentMethod,
-      account.color || '#2563EB',
+      account.color || '#1C5D7A',
       account.updatedAt,
       account.id,
     ]
@@ -445,6 +484,10 @@ export async function dbDeleteAccount(
     if (fallbackAccountId) {
       await db.runAsync(
         `UPDATE transactions SET accountId = ? WHERE accountId = ?`,
+        [fallbackAccountId, id]
+      );
+      await db.runAsync(
+        `UPDATE transactions SET toAccountId = ? WHERE toAccountId = ?`,
         [fallbackAccountId, id]
       );
     }
@@ -653,9 +696,11 @@ export async function dbDeleteActivity(id: string): Promise<void> {
 }
 
 // Reminders CRUD
-interface ReminderRow extends Omit<ReminderItem, 'isCompleted' | 'completedDates'> {
+interface ReminderRow extends Omit<ReminderItem, 'isCompleted' | 'isCancelled' | 'completedDates' | 'cancelledDates'> {
   isCompleted: number;
+  isCancelled?: number;
   completedDates?: string;
+  cancelledDates?: string;
 }
 
 export async function dbGetAllReminders(): Promise<ReminderItem[]> {
@@ -673,11 +718,29 @@ export async function dbGetAllReminders(): Promise<ReminderItem[]> {
         parsedDates = [];
       }
     }
+    let parsedCancelledDates: Record<string, string> = {};
+    if (r.cancelledDates) {
+      try {
+        const obj = JSON.parse(r.cancelledDates);
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          for (const [k, v] of Object.entries(obj)) {
+            if (typeof k === 'string' && typeof v === 'string') {
+              parsedCancelledDates[k] = v;
+            }
+          }
+        }
+      } catch {
+        parsedCancelledDates = {};
+      }
+    }
     return {
       ...r,
       alertMode: r.alertMode || 'both',
       isCompleted: Boolean(r.isCompleted),
+      isCancelled: Boolean(r.isCancelled),
+      cancelReason: r.cancelReason || '',
       completedDates: parsedDates,
+      cancelledDates: parsedCancelledDates,
     };
   });
 }
@@ -686,8 +749,8 @@ export async function dbInsertReminder(reminder: ReminderItem): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, completedDates, notificationId, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, completedDates, isCancelled, cancelReason, cancelledDates, notificationId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         reminder.id,
         reminder.title,
@@ -700,6 +763,9 @@ export async function dbInsertReminder(reminder: ReminderItem): Promise<void> {
         reminder.alertMode || 'both',
         reminder.isCompleted ? 1 : 0,
         JSON.stringify(reminder.completedDates || []),
+        reminder.isCancelled ? 1 : 0,
+        reminder.cancelReason || '',
+        JSON.stringify(reminder.cancelledDates || {}),
         reminder.notificationId || '',
         reminder.createdAt,
         reminder.updatedAt,
@@ -713,7 +779,7 @@ export async function dbUpdateReminder(reminder: ReminderItem): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `UPDATE reminders
-       SET title = ?, description = ?, dateISO = ?, timeString = ?, priority = ?, category = ?, recurrence = ?, alertMode = ?, isCompleted = ?, completedDates = ?, notificationId = ?, updatedAt = ?
+       SET title = ?, description = ?, dateISO = ?, timeString = ?, priority = ?, category = ?, recurrence = ?, alertMode = ?, isCompleted = ?, completedDates = ?, isCancelled = ?, cancelReason = ?, cancelledDates = ?, notificationId = ?, updatedAt = ?
        WHERE id = ?`,
       [
         reminder.title,
@@ -726,12 +792,27 @@ export async function dbUpdateReminder(reminder: ReminderItem): Promise<void> {
         reminder.alertMode || 'both',
         reminder.isCompleted ? 1 : 0,
         JSON.stringify(reminder.completedDates || []),
+        reminder.isCancelled ? 1 : 0,
+        reminder.cancelReason || '',
+        JSON.stringify(reminder.cancelledDates || {}),
         reminder.notificationId || '',
         reminder.updatedAt,
         reminder.id,
       ]
     );
   });
+}
+
+/** Updates only the notification plan IDs, leaving user-edited fields intact. */
+export async function dbUpdateReminderNotificationId(
+  id: string,
+  notificationId: string
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE reminders SET notificationId = ? WHERE id = ?`,
+    [notificationId, id]
+  );
 }
 
 export async function dbDeleteReminder(id: string): Promise<void> {
@@ -803,12 +884,18 @@ export async function dbDeleteSavingsGoal(id: string): Promise<void> {
 }
 
 // Full Backup & Restore
+/** Item photo bytes stored inline so a backup remains portable across reinstalls. */
+export interface BackupItem extends PersonalItem {
+  imageBase64?: string;
+  imageExtension?: string;
+}
+
 export interface VaultBackupPayload {
   version: number;
   exportedAt: string;
   settings: AppSettings;
   transactions: Transaction[];
-  items: PersonalItem[];
+  items: BackupItem[];
   itemHistory: ItemHistoryLog[];
   activities: ActivityRecord[];
   reminders: ReminderItem[];
@@ -848,7 +935,7 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
             a.scope,
             a.initialBalance,
             a.paymentMethod,
-            a.color || '#1E40AF',
+            a.color || '#38495A',
             a.createdAt,
             a.updatedAt,
           ]
@@ -860,8 +947,8 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
 
     for (const t of payload.transactions || []) {
       await db.runAsync(
-        `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, accountScope, description, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, toAccountId, accountScope, recurrence, description, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           t.id,
           t.type,
@@ -871,7 +958,9 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           t.dateISO,
           t.paymentMethod,
           t.accountId || null,
+          t.toAccountId || null,
           t.accountScope || 'Personal',
+          t.recurrence || 'none',
           t.description || '',
           t.createdAt,
           t.updatedAt,
@@ -940,8 +1029,8 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
 
     for (const rem of payload.reminders || []) {
       await db.runAsync(
-        `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, completedDates, notificationId, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, completedDates, isCancelled, cancelReason, cancelledDates, notificationId, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rem.id,
           rem.title,
@@ -954,6 +1043,9 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           rem.alertMode || 'both',
           rem.isCompleted ? 1 : 0,
           JSON.stringify(rem.completedDates || []),
+          rem.isCancelled ? 1 : 0,
+          rem.cancelReason || '',
+          JSON.stringify(rem.cancelledDates || {}),
           rem.notificationId || '',
           rem.createdAt,
           rem.updatedAt,
@@ -972,7 +1064,7 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           g.savedAmount,
           g.targetDateISO || '',
           g.icon || 'target',
-          g.color || '#10B981',
+          g.color || '#1B6B4A',
           g.createdAt,
           g.updatedAt,
         ]

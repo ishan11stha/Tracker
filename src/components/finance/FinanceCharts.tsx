@@ -67,7 +67,7 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
             cx={cx}
             cy={cy}
             r={r}
-            stroke={isDark ? '#21262D' : '#F1F5F9'}
+            stroke={isDark ? '#252A25' : '#ECE8DE'}
             strokeWidth={strokeWidth}
             fill="none"
           />
@@ -186,7 +186,7 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
       <View
         style={[
           styles.scopeBarWrapper,
-          { backgroundColor: isDark ? '#1F2937' : '#F1F5F9' },
+          { backgroundColor: isDark ? '#252A25' : '#ECE8DE' },
         ]}
       >
         <View
@@ -194,7 +194,7 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
             styles.scopeBarSegment,
             {
               flex: Math.max(personalPct, 5),
-              backgroundColor: isDark ? '#60A5FA' : '#2563EB',
+              backgroundColor: isDark ? '#5EA8D6' : '#1C5D7A',
               borderTopLeftRadius: 10,
               borderBottomLeftRadius: 10,
               borderTopRightRadius: familyPct === 0 ? 10 : 2,
@@ -208,7 +208,7 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
             styles.scopeBarSegment,
             {
               flex: Math.max(familyPct, 5),
-              backgroundColor: isDark ? '#C084FC' : '#7C3AED',
+              backgroundColor: isDark ? '#E5A94E' : '#8E520E',
               borderTopRightRadius: 10,
               borderBottomRightRadius: 10,
               borderTopLeftRadius: personalPct === 0 ? 10 : 2,
@@ -223,12 +223,12 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
           <View
             style={[
               styles.scopeColorDot,
-              { backgroundColor: isDark ? '#60A5FA' : '#2563EB' },
+              { backgroundColor: isDark ? '#5EA8D6' : '#1C5D7A' },
             ]}
           />
           <Text style={[styles.scopeLegendTitle, { color: theme.textPrimary }]}>
             Personal:{' '}
-            <Text style={{ color: isDark ? '#93C5FD' : '#1D4ED8' }}>
+            <Text style={{ color: isDark ? '#C3D2DF' : '#40597A' }}>
               {formatCurrency(personalAmount, currency, true, privateMode)}
             </Text>
           </Text>
@@ -237,15 +237,15 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
               styles.pctPill,
               {
                 backgroundColor: isDark
-                  ? 'rgba(96, 165, 250, 0.22)'
-                  : '#DBEAFE',
+                  ? 'rgba(195, 216, 233, 0.22)'
+                  : '#D3DEE9',
               },
             ]}
           >
             <Text
               style={[
                 styles.pctPillText,
-                { color: isDark ? '#93C5FD' : '#1D4ED8' },
+                { color: isDark ? '#C3D2DF' : '#40597A' },
               ]}
             >
               {personalPct}%
@@ -257,12 +257,12 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
           <View
             style={[
               styles.scopeColorDot,
-              { backgroundColor: isDark ? '#C084FC' : '#7C3AED' },
+              { backgroundColor: isDark ? '#E5A94E' : '#8E520E' },
             ]}
           />
           <Text style={[styles.scopeLegendTitle, { color: theme.textPrimary }]}>
             Family:{' '}
-            <Text style={{ color: isDark ? '#D8B4FE' : '#6D28D9' }}>
+            <Text style={{ color: isDark ? '#E5A94E' : '#8E520E' }}>
               {formatCurrency(familyAmount, currency, true, privateMode)}
             </Text>
           </Text>
@@ -271,15 +271,15 @@ export const ScopeDistributionChart: React.FC<ScopeDistributionChartProps> = ({
               styles.pctPill,
               {
                 backgroundColor: isDark
-                  ? 'rgba(192, 132, 252, 0.22)'
-                  : '#EDE9FE',
+                  ? 'rgba(216, 196, 221, 0.22)'
+                  : '#EFEAF0',
               },
             ]}
           >
             <Text
               style={[
                 styles.pctPillText,
-                { color: isDark ? '#D8B4FE' : '#6D28D9' },
+                { color: isDark ? '#E5A94E' : '#8E520E' },
               ]}
             >
               {familyPct}%
@@ -311,9 +311,9 @@ export const MonthlyTrendBarChart: React.FC<{
     return m || 1;
   }, [data]);
 
-  const incomeColor = isDark ? '#34D399' : '#059669';
-  const expenseColor = isDark ? '#F87171' : '#DC2626';
-  const trackBg = isDark ? '#21262D' : '#F1F5F9';
+  const incomeColor = isDark ? '#4CC38A' : '#1B6B4A';
+  const expenseColor = isDark ? '#EB6F6A' : '#BD342D';
+  const trackBg = isDark ? '#252A25' : '#ECE8DE';
 
   return (
     <View>
@@ -474,7 +474,7 @@ const styles = StyleSheet.create({
   },
   donutCount: {
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: '700',
   },
   donutSub: {
     fontSize: 10,
@@ -506,7 +506,7 @@ const styles = StyleSheet.create({
   },
   pctPillText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   legendAmount: {
     fontSize: 12,

@@ -11,13 +11,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  ArrowLeftRight,
   ArrowUpDown,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   Plus,
   Search,
-  Sparkles,
+  Lightbulb,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -29,10 +32,23 @@ import {
 import { getSectionPalette, getThemeColors } from '../../theme/colors';
 import { LAYOUT } from '../../theme/layout';
 import { formatCurrency } from '../../utils/currency';
-import { adToBs, formatBSDateNepali } from '../../utils/nepaliDate';
+import {
+  AD_MONTHS_EN,
+  BS_MONTHS_EN,
+  BS_MONTHS_NE,
+  adToBs,
+  formatADDateFull,
+  formatBSDateNepali,
+  toNepaliDigits,
+} from '../../utils/nepaliDate';
 import { useCurrentNPT } from '../../hooks/useCurrentNPT';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { AccountScope, Transaction, TransactionType } from '../../types';
+import {
+  AccountScope,
+  Transaction,
+  TransactionType,
+  isTransferTransaction,
+} from '../../types';
 import { TransactionFormModal } from '../../components/modals/TransactionFormModal';
 import { BudgetEditorModal } from '../../components/modals/BudgetEditorModal';
 import { AccountManagerModal } from '../../components/modals/AccountManagerModal';
@@ -100,7 +116,7 @@ export default function MoneyManagerScreen() {
   const [timeRange, setTimeRange] = useState<TimeRangeKey>('monthly');
   const [scopeFilter, setScopeFilter] = useState<'all' | AccountScope>('all');
   const [sortBy, setSortBy] = useState<SortOption>('date_desc');
-  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType | 'transfer'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebouncedValue(searchQuery, 120);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -108,6 +124,7 @@ export default function MoneyManagerScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [modalInitialType, setModalInitialType] =
     useState<TransactionType>('expense');
+  const [modalInitialTransfer, setModalInitialTransfer] = useState(false);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
   const [budgetModalVisible, setBudgetModalVisible] = useState(false);
   const [editingBudgetCat, setEditingBudgetCat] = useState<string | undefined>(
@@ -119,7 +136,46 @@ export default function MoneyManagerScreen() {
   );
 
   const nptToday = useCurrentNPT();
+  const isBS = settings.preferredCalendar === 'BS';
   const todayBS = useMemo(() => adToBs(nptToday.isoDate), [nptToday.isoDate]);
+  // Month offset relative to current month (0 = this month, -1 = last month, etc.)
+  const [monthOffset, setMonthOffset] = useState(0);
+
+  const selectedMonthMeta = useMemo(() => {
+    if (isBS) {
+      let y = todayBS.year;
+      let m = todayBS.month + monthOffset;
+      while (m <= 0) {
+        m += 12;
+        y -= 1;
+      }
+      while (m > 12) {
+        m -= 12;
+        y += 1;
+      }
+      return {
+        year: y,
+        month: m,
+        label: `${BS_MONTHS_NE[m - 1]} ${toNepaliDigits(y)} (${BS_MONTHS_EN[m - 1]})`,
+      };
+    }
+    const dt = new Date(Date.UTC(nptToday.year, nptToday.month - 1 + monthOffset, 1));
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + 1;
+    return {
+      year: y,
+      month: m,
+      label: `${AD_MONTHS_EN[m - 1]} ${y}`,
+    };
+  }, [isBS, todayBS.year, todayBS.month, nptToday.year, nptToday.month, monthOffset]);
+
+  const accountById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const acc of accounts) {
+      map.set(acc.id, acc.name);
+    }
+    return map;
+  }, [accounts]);
 
   const accountSummary = useMemo(
     () => calculateAccountBalances(accounts, transactions),
@@ -148,14 +204,20 @@ export default function MoneyManagerScreen() {
         return diffDays >= 0 && diffDays <= 7;
       }
       if (timeRange === 'monthly') {
-        if (settings.preferredCalendar === 'BS') {
+        if (isBS) {
           const bs = adToBs(t.dateISO);
-          return bs.year === todayBS.year && bs.month === todayBS.month;
+          return (
+            bs.year === selectedMonthMeta.year &&
+            bs.month === selectedMonthMeta.month
+          );
         }
-        return parts[0] === nptToday.year && parts[1] === nptToday.month;
+        return (
+          parts[0] === selectedMonthMeta.year &&
+          parts[1] === selectedMonthMeta.month
+        );
       }
       if (timeRange === 'yearly') {
-        if (settings.preferredCalendar === 'BS') {
+        if (isBS) {
           const bs = adToBs(t.dateISO);
           return bs.year === todayBS.year;
         }
@@ -168,9 +230,10 @@ export default function MoneyManagerScreen() {
     timeRange,
     nptToday.isoDate,
     nptToday.year,
-    nptToday.month,
     todayBS,
-    settings.preferredCalendar,
+    isBS,
+    selectedMonthMeta.year,
+    selectedMonthMeta.month,
   ]);
 
   const periodSummary = useMemo(
@@ -181,6 +244,7 @@ export default function MoneyManagerScreen() {
   const categoryChartItems = useMemo(() => {
     const map: Record<string, number> = {};
     for (const t of periodTransactions) {
+      if (isTransferTransaction(t)) continue;
       if (typeFilter === 'income' && t.type !== 'income') continue;
       if (typeFilter !== 'income' && t.type !== 'expense') continue;
       map[t.category] = (map[t.category] || 0) + t.amount;
@@ -194,7 +258,10 @@ export default function MoneyManagerScreen() {
   const dynamicCategories = useMemo(() => {
     const set = new Set<string>();
     transactions.forEach((t) => {
-      if (typeFilter !== 'all' && t.type !== typeFilter) return;
+      const isTransfer = isTransferTransaction(t);
+      if (typeFilter === 'transfer' && !isTransfer) return;
+      if (typeFilter === 'income' && (isTransfer || t.type !== 'income')) return;
+      if (typeFilter === 'expense' && (isTransfer || t.type !== 'expense')) return;
       set.add(t.category);
     });
     return Array.from(set);
@@ -202,13 +269,18 @@ export default function MoneyManagerScreen() {
 
   const filteredTransactions = useMemo(() => {
     let list = periodTransactions.filter((t) => {
+      const isTransfer = isTransferTransaction(t);
       if (
         scopeFilter !== 'all' &&
         (t.accountScope || 'Personal') !== scopeFilter
       ) {
         return false;
       }
-      if (typeFilter !== 'all' && t.type !== typeFilter) return false;
+      if (typeFilter === 'transfer' && !isTransfer) return false;
+      if (typeFilter === 'income' && (isTransfer || t.type !== 'income'))
+        return false;
+      if (typeFilter === 'expense' && (isTransfer || t.type !== 'expense'))
+        return false;
       if (selectedCategory !== 'All' && t.category !== selectedCategory)
         return false;
       if (debouncedSearch.trim()) {
@@ -258,7 +330,9 @@ export default function MoneyManagerScreen() {
         const bs = adToBs(t.dateISO);
         grp = {
           dateISO: t.dateISO,
-          bsFormatted: formatBSDateNepali(bs, true),
+          bsFormatted: isBS
+            ? formatBSDateNepali(bs, true)
+            : formatADDateFull(t.dateISO),
           dailyNet: 0,
           items: [],
         };
@@ -266,20 +340,31 @@ export default function MoneyManagerScreen() {
         groups.push(grp);
       }
       grp.items.push(t);
-      grp.dailyNet += t.type === 'income' ? t.amount : -t.amount;
+      if (!isTransferTransaction(t)) {
+        grp.dailyNet += t.type === 'income' ? t.amount : -t.amount;
+      }
     }
     return groups;
-  }, [filteredTransactions]);
+  }, [filteredTransactions, isBS]);
 
   const handleOpenAdd = (type: TransactionType) => {
     setEditingTxn(null);
     setModalInitialType(type);
+    setModalInitialTransfer(false);
+    setModalVisible(true);
+  };
+
+  const handleOpenTransfer = () => {
+    setEditingTxn(null);
+    setModalInitialType('expense');
+    setModalInitialTransfer(true);
     setModalVisible(true);
   };
 
   const handleOpenEdit = (txn: Transaction) => {
     setEditingTxn(txn);
     setModalInitialType(txn.type);
+    setModalInitialTransfer(isTransferTransaction(txn));
     setModalVisible(true);
   };
 
@@ -349,6 +434,7 @@ export default function MoneyManagerScreen() {
     }
     const map = new Map(buckets.map((b) => [b.key, b]));
     for (const t of transactions) {
+      if (isTransferTransaction(t)) continue;
       const bucket = map.get(t.dateISO.slice(0, 7));
       if (!bucket) continue;
       if (t.type === 'income') bucket.income += t.amount;
@@ -367,7 +453,11 @@ export default function MoneyManagerScreen() {
     const currentMonthPrefix = `${nptToday.year}-${String(nptToday.month).padStart(2, '0')}`;
     const spentByCat: Record<string, number> = {};
     for (const t of transactions) {
-      if (t.type === 'expense' && t.dateISO.startsWith(currentMonthPrefix)) {
+      if (
+        !isTransferTransaction(t) &&
+        t.type === 'expense' &&
+        t.dateISO.startsWith(currentMonthPrefix)
+      ) {
         spentByCat[t.category] = (spentByCat[t.category] || 0) + t.amount;
       }
     }
@@ -434,33 +524,46 @@ export default function MoneyManagerScreen() {
         <View style={styles.headerRow}>
           <View style={{ flex: 1, marginRight: 8 }}>
             <Text
-              style={[styles.screenTitle, { color: theme.textPrimary }]}
+              style={[styles.screenTitle, { color: palette.accentText }]}
               numberOfLines={1}
             >
               Money
             </Text>
             <Text
-              style={[styles.screenSubtitle, { color: theme.textMuted }]}
+              style={[styles.screenSubtitle, { color: theme.textSecondary }]}
               numberOfLines={1}
             >
-              {formatBSDateNepali(todayBS, false)}
+              {isBS
+                ? formatBSDateNepali(todayBS, false)
+                : formatADDateFull(nptToday.isoDate)}
             </Text>
           </View>
           <View style={styles.headerActions}>
             <TouchableOpacity
               onPress={() => handleOpenAdd('income')}
-              style={[styles.addBtn, { backgroundColor: '#059669' }]}
+              style={[styles.addBtn, { backgroundColor: '#1B6B4A' }]}
             >
-              <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.addBtnText}>Income</Text>
+              <Plus size={14} color="#FFFFFF" strokeWidth={2} />
+              <Text style={styles.addBtnText}>In</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => handleOpenAdd('expense')}
-              style={[styles.addBtn, { backgroundColor: '#DC2626' }]}
+              style={[styles.addBtn, { backgroundColor: isDark ? '#8A4F48' : '#BD342D' }]}
             >
-              <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.addBtnText}>Expense</Text>
+              <Plus size={14} color="#FFFFFF" strokeWidth={2} />
+              <Text style={styles.addBtnText}>Out</Text>
             </TouchableOpacity>
+            {accounts.length >= 2 ? (
+              <TouchableOpacity
+                onPress={handleOpenTransfer}
+                accessibilityRole="button"
+                accessibilityLabel="Transfer between wallets"
+                style={[styles.addBtn, { backgroundColor: '#1C5D7A' }]}
+              >
+                <ArrowLeftRight size={14} color="#FFFFFF" strokeWidth={2} />
+                <Text style={styles.addBtnText}>Transfer</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
 
@@ -471,7 +574,7 @@ export default function MoneyManagerScreen() {
               <Text
                 style={[
                   styles.heroLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.65)' : '#64748B' },
+                  { color: theme.textMuted },
                 ]}
               >
                 NET AVAILABLE BALANCE
@@ -485,18 +588,18 @@ export default function MoneyManagerScreen() {
                 style={[
                   styles.heroEyeBtn,
                   !isDark && {
-                    backgroundColor: '#F1F5F9',
+                    backgroundColor: theme.surfaceContainerHigh,
                     borderWidth: 1,
-                    borderColor: '#E2E8F0',
+                    borderColor: theme.border,
                   },
                 ]}
               >
                 {privateMode ? (
-                  <EyeOff size={15} color={isDark ? '#FFFFFF' : '#0F172A'} />
+                  <EyeOff size={15} color={theme.textPrimary} />
                 ) : (
                   <Eye
                     size={15}
-                    color={isDark ? 'rgba(248, 250, 252, 0.85)' : '#475569'}
+                    color={theme.textMuted}
                   />
                 )}
               </TouchableOpacity>
@@ -510,12 +613,8 @@ export default function MoneyManagerScreen() {
                 size="xl"
                 color={
                   allTimeSummary.totalBalance >= 0
-                    ? isDark
-                      ? '#FFFFFF'
-                      : '#0F172A'
-                    : isDark
-                      ? '#FB7185'
-                      : '#DC2626'
+                    ? theme.textPrimary
+                    : theme.expense
                 }
               />
               <TrendingValueChip
@@ -531,35 +630,27 @@ export default function MoneyManagerScreen() {
               style={[
                 styles.heroStatGlass,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
-              <View style={styles.heroStatTagRow}>
-                <View
-                  style={[
-                    styles.heroDot,
-                    { backgroundColor: isDark ? '#34D399' : '#059669' },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.heroStatTitle,
-                    { color: isDark ? 'rgba(248, 250, 252, 0.7)' : '#475569' },
-                  ]}
-                >
-                  INCOME ({timeRange.toUpperCase()})
-                </Text>
-              </View>
+              <Text
+                style={[
+                  styles.heroStatTitle,
+                  { color: theme.textMuted },
+                ]}
+              >
+                INCOME ({timeRange.toUpperCase()})
+              </Text>
               <CurrencyDisplayer
                 amount={periodSummary.totalIncome}
                 currency={settings.currency}
                 isDark={isDark}
                 privateMode={privateMode}
                 size="md"
-                color={isDark ? '#34D399' : '#059669'}
+                color={theme.income}
               />
             </View>
 
@@ -567,35 +658,27 @@ export default function MoneyManagerScreen() {
               style={[
                 styles.heroStatGlass,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
-              <View style={styles.heroStatTagRow}>
-                <View
-                  style={[
-                    styles.heroDot,
-                    { backgroundColor: isDark ? '#FB7185' : '#DC2626' },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.heroStatTitle,
-                    { color: isDark ? 'rgba(248, 250, 252, 0.7)' : '#475569' },
-                  ]}
-                >
-                  EXPENSES ({timeRange.toUpperCase()})
-                </Text>
-              </View>
+              <Text
+                style={[
+                  styles.heroStatTitle,
+                  { color: theme.textMuted },
+                ]}
+              >
+                EXPENSES ({timeRange.toUpperCase()})
+              </Text>
               <CurrencyDisplayer
                 amount={periodSummary.totalExpense}
                 currency={settings.currency}
                 isDark={isDark}
                 privateMode={privateMode}
                 size="md"
-                color={isDark ? '#FB7185' : '#DC2626'}
+                color={theme.expense}
               />
             </View>
           </View>
@@ -603,9 +686,81 @@ export default function MoneyManagerScreen() {
           <HeroPillTabs
             options={MONEY_PERIOD_TABS}
             value={timeRange}
-            onChange={setTimeRange}
+            onChange={(next) => {
+              setTimeRange(next);
+              if (next !== 'monthly') setMonthOffset(0);
+            }}
             isDark={isDark}
           />
+
+          {timeRange === 'monthly' ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: 10,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: 10,
+                backgroundColor: isDark
+                  ? 'rgba(255,255,255,0.05)'
+                  : theme.surfaceContainerHigh,
+                borderWidth: 1,
+                borderColor: theme.border,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => setMonthOffset((v) => v - 1)}
+                accessibilityRole="button"
+                accessibilityLabel="Previous month"
+                hitSlop={8}
+                style={{ padding: 4 }}
+              >
+                <ChevronLeft size={16} color={theme.textPrimary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setMonthOffset(0)}
+                disabled={monthOffset === 0}
+                accessibilityRole="button"
+                accessibilityLabel="Jump to current month"
+                style={{ alignItems: 'center' }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: '700',
+                    color: theme.textPrimary,
+                  }}
+                >
+                  {selectedMonthMeta.label}
+                </Text>
+                {monthOffset !== 0 ? (
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      fontWeight: '600',
+                      color: palette.accentText,
+                    }}
+                  >
+                    Tap to return to current month
+                  </Text>
+                ) : null}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setMonthOffset((v) => Math.min(0, v + 1))}
+                disabled={monthOffset >= 0}
+                accessibilityRole="button"
+                accessibilityLabel="Next month"
+                hitSlop={8}
+                style={{ padding: 4, opacity: monthOffset >= 0 ? 0.35 : 1 }}
+              >
+                <ChevronRight size={16} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </HeroCard>
 
         {/* Clean 2-View Switcher: Ledger (default, 0-scroll) | Insights (Wallets, Charts, Budgets) */}
@@ -646,7 +801,7 @@ export default function MoneyManagerScreen() {
                 <Text
                   style={{
                     fontSize: 12.5,
-                    fontWeight: '800',
+                    fontWeight: '600',
                     color: active ? palette.onAccent : theme.textSecondary,
                   }}
                 >
@@ -672,34 +827,34 @@ export default function MoneyManagerScreen() {
               backgroundColor:
                 smartInsight.tone === 'danger'
                   ? isDark
-                    ? 'rgba(248, 113, 113, 0.14)'
-                    : '#FEF2F2'
+                    ? 'rgba(224, 163, 154, 0.14)'
+                    : '#F3E9E7'
                   : smartInsight.tone === 'warn'
                     ? isDark
-                      ? 'rgba(251, 191, 36, 0.14)'
-                      : '#FFFBEB'
+                      ? 'rgba(216, 183, 126, 0.14)'
+                      : '#F4F0E6'
                     : smartInsight.tone === 'good'
                       ? isDark
-                        ? 'rgba(52, 211, 153, 0.14)'
-                        : '#ECFDF5'
+                        ? 'rgba(201, 227, 210, 0.14)'
+                        : '#EDF2EE'
                       : theme.card,
               borderColor:
                 smartInsight.tone === 'danger'
                   ? isDark
-                    ? 'rgba(248, 113, 113, 0.35)'
-                    : '#FECACA'
+                    ? 'rgba(224, 163, 154, 0.35)'
+                    : '#F3E9E7'
                   : smartInsight.tone === 'warn'
                     ? isDark
-                      ? 'rgba(251, 191, 36, 0.35)'
-                      : '#FDE68A'
+                      ? 'rgba(216, 183, 126, 0.35)'
+                      : '#E6D6B0'
                     : smartInsight.tone === 'good'
                       ? isDark
-                        ? 'rgba(52, 211, 153, 0.35)'
-                        : '#A7F3D0'
+                        ? 'rgba(201, 227, 210, 0.35)'
+                        : '#CFE0D5'
                       : theme.border,
             }}
           >
-            <Sparkles
+            <Lightbulb
               size={15}
               color={
                 smartInsight.tone === 'danger'
@@ -732,7 +887,7 @@ export default function MoneyManagerScreen() {
             currency={settings.currency}
             privateMode={privateMode}
             timeRange={timeRange}
-            typeFilter={typeFilter}
+            typeFilter={typeFilter === 'transfer' ? 'all' : typeFilter}
             selectedCategory={selectedCategory}
             hasTransactions={transactions.length > 0}
             savingsGoalsSummary={savingsGoalsSummary}
@@ -814,16 +969,7 @@ export default function MoneyManagerScreen() {
             ] as const
           ).map((sf) => {
             const active = scopeFilter === sf.key;
-            const activeBg =
-              sf.key === 'Personal'
-                ? isDark
-                  ? '#60A5FA'
-                  : '#2563EB'
-                : sf.key === 'Family'
-                  ? isDark
-                    ? '#C084FC'
-                    : '#7C3AED'
-                  : palette.accent;
+            const activeBg = palette.accent;
             return (
               <TouchableOpacity
                 key={`scope_${sf.key}`}
@@ -855,10 +1001,11 @@ export default function MoneyManagerScreen() {
               { key: 'all', label: 'All Types' },
               { key: 'income', label: 'Income' },
               { key: 'expense', label: 'Expenses' },
+              { key: 'transfer', label: 'Transfers' },
             ] as const
           ).map((tf) => {
             const active = typeFilter === tf.key;
-            const activeTypeBg = isDark ? '#93C5FD' : '#0F172A';
+            const activeTypeBg = isDark ? '#D8D6CC' : '#2B2F2C';
             return (
               <TouchableOpacity
                 key={`type_${tf.key}`}
@@ -879,7 +1026,7 @@ export default function MoneyManagerScreen() {
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: active ? palette.onAccent : theme.textSecondary },
+                    { color: active ? (isDark ? '#0E0F12' : '#FFFDF9') : theme.textSecondary },
                   ]}
                 >
                   {tf.label}
@@ -909,7 +1056,7 @@ export default function MoneyManagerScreen() {
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: active ? palette.onAccent : theme.textSecondary },
+                    { color: active ? (isDark ? '#0E0F12' : '#FFFDF9') : theme.textSecondary },
                   ]}
                 >
                   {cat}
@@ -1009,7 +1156,14 @@ export default function MoneyManagerScreen() {
               </View>
 
               {group.items.map((t, idx) => {
-                const isIncome = t.type === 'income';
+                const isTransfer = isTransferTransaction(t);
+                const isIncome = t.type === 'income' && !isTransfer;
+                const fromWalletName = t.accountId
+                  ? accountById.get(t.accountId) || 'Wallet'
+                  : 'Wallet';
+                const toWalletName = t.toAccountId
+                  ? accountById.get(t.toAccountId) || 'Wallet'
+                  : 'Wallet';
                 return (
                   <View
                     key={t.id}
@@ -1021,12 +1175,32 @@ export default function MoneyManagerScreen() {
                       },
                     ]}
                   >
-                    <CategoryIconBadge
-                      category={t.category}
-                      type={t.type}
-                      isDark={isDark}
-                      size="md"
-                    />
+                    {isTransfer ? (
+                      <View
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: 12,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: isDark
+                            ? 'rgba(94, 168, 214, 0.16)'
+                            : 'rgba(28, 93, 122, 0.1)',
+                        }}
+                      >
+                        <ArrowLeftRight
+                          size={17}
+                          color={isDark ? '#5EA8D6' : '#1C5D7A'}
+                        />
+                      </View>
+                    ) : (
+                      <CategoryIconBadge
+                        category={t.category}
+                        type={t.type}
+                        isDark={isDark}
+                        size="md"
+                      />
+                    )}
 
                     <TouchableOpacity
                       activeOpacity={0.76}
@@ -1058,11 +1232,11 @@ export default function MoneyManagerScreen() {
                               backgroundColor:
                                 t.accountScope === 'Family'
                                   ? isDark
-                                    ? 'rgba(192, 132, 252, 0.22)'
-                                    : '#EDE9FE'
+                                    ? 'rgba(216, 196, 221, 0.22)'
+                                    : '#ECE8DE'
                                   : isDark
-                                    ? 'rgba(96, 165, 250, 0.22)'
-                                    : '#DBEAFE',
+                                    ? 'rgba(195, 216, 233, 0.22)'
+                                    : '#D3DEE9',
                             },
                           ]}
                         >
@@ -1073,11 +1247,11 @@ export default function MoneyManagerScreen() {
                                 color:
                                   t.accountScope === 'Family'
                                     ? isDark
-                                      ? '#D8B4FE'
-                                      : '#6D28D9'
+                                      ? '#E5A94E'
+                                      : '#8E520E'
                                     : isDark
-                                      ? '#93C5FD'
-                                      : '#1D4ED8',
+                                      ? '#C3D2DF'
+                                      : '#40597A',
                               },
                             ]}
                           >
@@ -1090,7 +1264,12 @@ export default function MoneyManagerScreen() {
                       <Text
                         style={[styles.txnMeta, { color: theme.textMuted }]}
                       >
-                        {t.category} • {t.paymentMethod}
+                        {isTransfer
+                          ? `${fromWalletName} → ${toWalletName}`
+                          : `${t.category} • ${t.paymentMethod}`}
+                        {t.recurrence && t.recurrence !== 'none'
+                          ? ` • Repeats ${t.recurrence}`
+                          : ''}
                       </Text>
                       {t.description ? (
                         <Text
@@ -1109,10 +1288,18 @@ export default function MoneyManagerScreen() {
                       <Text
                         style={[
                           styles.txnAmount,
-                          { color: isIncome ? theme.income : theme.expense },
+                          {
+                            color: isTransfer
+                              ? isDark
+                                ? '#5EA8D6'
+                                : '#1C5D7A'
+                              : isIncome
+                                ? theme.income
+                                : theme.expense,
+                          },
                         ]}
                       >
-                        {isIncome ? '+' : '−'}
+                        {isTransfer ? '⇄ ' : isIncome ? '+' : '−'}
                         {formatCurrency(
                           t.amount,
                           settings.currency,
@@ -1128,7 +1315,7 @@ export default function MoneyManagerScreen() {
                           accessibilityLabel={`Delete transaction ${t.title}`}
                           hitSlop={10}
                         >
-                          <Trash2 size={14} color="#EF4444" />
+                          <Trash2 size={14} color={theme.expense} />
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -1142,34 +1329,42 @@ export default function MoneyManagerScreen() {
         )}
       </ScrollView>
 
-      <TransactionFormModal
-        visible={modalVisible}
-        initialType={modalInitialType}
-        editingTransaction={editingTxn}
-        onClose={() => {
-          setModalVisible(false);
-          setEditingTxn(null);
-        }}
-      />
+      {modalVisible && (
+        <TransactionFormModal
+          visible={modalVisible}
+          initialType={modalInitialType}
+          initialTransfer={modalInitialTransfer}
+          editingTransaction={editingTxn}
+          onClose={() => {
+            setModalVisible(false);
+            setModalInitialTransfer(false);
+            setEditingTxn(null);
+          }}
+        />
+      )}
 
-      <BudgetEditorModal
-        visible={budgetModalVisible}
-        isDark={isDark}
-        currency={settings.currency}
-        budgets={categoryBudgets}
-        initialCategory={editingBudgetCat}
-        onSave={async (nextBudgets) => {
-          await updateSettings({ categoryBudgets: nextBudgets });
-        }}
-        onClose={() => setBudgetModalVisible(false)}
-      />
+      {budgetModalVisible && (
+        <BudgetEditorModal
+          visible={budgetModalVisible}
+          isDark={isDark}
+          currency={settings.currency}
+          budgets={categoryBudgets}
+          initialCategory={editingBudgetCat}
+          onSave={async (nextBudgets) => {
+            await updateSettings({ categoryBudgets: nextBudgets });
+          }}
+          onClose={() => setBudgetModalVisible(false)}
+        />
+      )}
 
-      <AccountManagerModal
-        visible={walletModalVisible}
-        isDark={isDark}
-        currency={settings.currency}
-        onClose={() => setWalletModalVisible(false)}
-      />
+      {walletModalVisible && (
+        <AccountManagerModal
+          visible={walletModalVisible}
+          isDark={isDark}
+          currency={settings.currency}
+          onClose={() => setWalletModalVisible(false)}
+        />
+      )}
 
       <UndoSnackbar
         visible={Boolean(deletedTxnUndo)}
@@ -1205,30 +1400,31 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   screenTitle: {
-    fontSize: 21,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   screenSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
     marginTop: 2,
   },
   headerActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 5,
   },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 8.5,
-    borderRadius: 999,
+    gap: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    borderRadius: 10,
   },
   addBtnText: {
     color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   balanceHeroCard: {
     borderRadius: 22,
@@ -1260,7 +1456,7 @@ const styles = StyleSheet.create({
   },
   heroLabel: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: 0.9,
     color: 'rgba(248, 250, 252, 0.65)',
   },
@@ -1284,32 +1480,22 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     gap: 4,
   },
-  heroStatTagRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  heroDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
   heroStatTitle: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: 0.5,
     color: 'rgba(248, 250, 252, 0.72)',
   },
   periodTabsBar: {
     flexDirection: 'row',
-    borderRadius: 999,
+    borderRadius: 10,
     padding: 3,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
   },
   periodTabBtn: {
     flex: 1,
     paddingVertical: 6.5,
-    borderRadius: 999,
+    borderRadius: 10,
     alignItems: 'center',
   },
   periodTabBtnActive: {
@@ -1359,7 +1545,7 @@ const styles = StyleSheet.create({
   filterChip: {
     paddingHorizontal: 12,
     paddingVertical: 6.5,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
   filterChipText: {
@@ -1367,14 +1553,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   emptyCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 24,
     borderWidth: 1,
     alignItems: 'center',
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
     marginBottom: 4,
   },
   emptySub: {
@@ -1382,7 +1568,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   dateGroupCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     marginBottom: 14,
     overflow: 'hidden',
@@ -1397,7 +1583,7 @@ const styles = StyleSheet.create({
   },
   dateGroupBS: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   dateGroupAD: {
     fontSize: 11,
@@ -1405,7 +1591,7 @@ const styles = StyleSheet.create({
   },
   dateGroupNet: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   txnRow: {
     flexDirection: 'row',
@@ -1436,7 +1622,7 @@ const styles = StyleSheet.create({
   },
   txnAmount: {
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   txnActionsRow: {
     flexDirection: 'row',
@@ -1473,7 +1659,7 @@ const styles = StyleSheet.create({
   },
   scopeSubVal: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   scopeTag: {
     paddingHorizontal: 6,
@@ -1482,7 +1668,7 @@ const styles = StyleSheet.create({
   },
   scopeTagText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   resetFilterBtn: {
     marginTop: 12,
@@ -1504,7 +1690,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 13,
-    marginBottom: 14,
+    marginBottom: 12,
     gap: 12,
   },
   goalsIconWrap: {
@@ -1516,7 +1702,7 @@ const styles = StyleSheet.create({
   },
   goalsBannerTitle: {
     fontSize: 14.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   goalsBannerSub: {
     fontSize: 11.5,

@@ -21,6 +21,7 @@ import { useVaultStore } from '../../store/useVaultStore';
 import { getSectionPalette, getThemeColors } from '../../theme/colors';
 import { LAYOUT } from '../../theme/layout';
 import {
+  AD_MONTHS_EN,
   BS_MONTHS_NE,
   adToBs,
   formatADDateFull,
@@ -143,10 +144,13 @@ export default function ActivityTrackerScreen() {
   const markedDates = useMemo(() => {
     const map: Record<string, { count: number; color: string }> = {};
     for (const a of activities) {
-      if (!map[a.dateISO]) {
-        map[a.dateISO] = { count: 0, color: palette.accent };
+      const dates = new Set<string>([a.dateISO, ...(a.completedDates || [])]);
+      for (const iso of dates) {
+        if (!map[iso]) {
+          map[iso] = { count: 0, color: palette.accent };
+        }
+        map[iso].count += 1;
       }
-      map[a.dateISO].count += 1;
     }
     return map;
   }, [activities, palette.accent]);
@@ -191,11 +195,11 @@ export default function ActivityTrackerScreen() {
         {/* Header */}
         <View style={styles.headerRow}>
           <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={[styles.screenTitle, { color: theme.textPrimary }]}>
+            <Text style={[styles.screenTitle, { color: palette.accentText }]}>
               Tracker
             </Text>
             <Text
-              style={[styles.screenSubtitle, { color: theme.textMuted }]}
+              style={[styles.screenSubtitle, { color: theme.textSecondary }]}
               numberOfLines={1}
             >
               Daily habits & progress
@@ -208,7 +212,7 @@ export default function ActivityTrackerScreen() {
             }}
             style={[styles.addBtn, { backgroundColor: palette.accent }]}
           >
-            <Plus size={15} color={palette.onAccent} strokeWidth={2.5} />
+            <Plus size={15} color={palette.onAccent} strokeWidth={1.8} />
             <Text style={[styles.addBtnText, { color: palette.onAccent }]}>
               Add
             </Text>
@@ -231,30 +235,36 @@ export default function ActivityTrackerScreen() {
             accessibilityRole="button"
             accessibilityLabel="Select date"
           >
-            <Calendar size={16} color={isDark ? '#A78BFA' : '#7C3AED'} />
+            <Calendar size={16} color={isDark ? '#E5A94E' : '#8E520E'} />
             <View style={{ flex: 1 }}>
               <Text
                 style={[
                   styles.activeDateMain,
-                  { color: isDark ? '#FFFFFF' : '#0F172A' },
+                  { color: theme.textPrimary },
                 ]}
                 numberOfLines={1}
               >
                 {viewMode === 'daily'
-                  ? formatBSDateNepali(selectedBS, false)
+                  ? settings.preferredCalendar === 'BS'
+                    ? formatBSDateNepali(selectedBS, false)
+                    : formatADDateFull(selectedDateISO)
                   : viewMode === 'weekly'
-                    ? `${formatBSDateNepali(adToBs(weekBounds.startISO), false)} – ${formatBSDateNepali(
-                        adToBs(weekBounds.endISO),
-                        false
-                      )}`
-                    : `${BS_MONTHS_NE[selectedBS.month - 1]} ${toNepaliDigits(
-                        selectedBS.year
-                      )}`}
+                    ? settings.preferredCalendar === 'BS'
+                      ? `${formatBSDateNepali(adToBs(weekBounds.startISO), false)} – ${formatBSDateNepali(
+                          adToBs(weekBounds.endISO),
+                          false
+                        )}`
+                      : `${weekBounds.startISO} – ${weekBounds.endISO}`
+                    : settings.preferredCalendar === 'BS'
+                      ? `${BS_MONTHS_NE[selectedBS.month - 1]} ${toNepaliDigits(
+                          selectedBS.year
+                        )}`
+                      : `${AD_MONTHS_EN[Number(selectedDateISO.slice(5, 7)) - 1]} ${selectedDateISO.slice(0, 4)}`}
               </Text>
               <Text
                 style={[
                   styles.activeDateSub,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.65)' : '#64748B' },
+                  { color: theme.textMuted },
                 ]}
                 numberOfLines={1}
               >
@@ -271,7 +281,7 @@ export default function ActivityTrackerScreen() {
               <Text
                 style={[
                   styles.progressLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.72)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 {summary.completed} of {summary.total} completed
@@ -279,7 +289,7 @@ export default function ActivityTrackerScreen() {
               <Text
                 style={[
                   styles.progressPct,
-                  { color: isDark ? '#A78BFA' : '#7C3AED' },
+                  { color: isDark ? '#E5A94E' : '#8E520E' },
                 ]}
               >
                 {summary.rate}%
@@ -288,14 +298,14 @@ export default function ActivityTrackerScreen() {
             <View
               style={[
                 styles.progressTrack,
-                !isDark && { backgroundColor: '#EDE9FE' },
+                { backgroundColor: theme.surfaceContainerHigh },
               ]}
             >
               <View
                 style={[
                   styles.progressFill,
                   {
-                    backgroundColor: isDark ? '#A78BFA' : '#7C3AED',
+                    backgroundColor: isDark ? '#E5A94E' : '#8E520E',
                     width: `${summary.rate}%`,
                   },
                 ]}
@@ -428,21 +438,21 @@ export default function ActivityTrackerScreen() {
                             gap: 2,
                             paddingHorizontal: 6,
                             paddingVertical: 1.5,
-                            borderRadius: 999,
+                            borderRadius: 10,
                             backgroundColor: isDark
-                              ? 'rgba(251, 146, 60, 0.2)'
-                              : '#FFF7ED',
+                              ? 'rgba(232, 200, 178, 0.14)'
+                              : '#F1E9E3',
                           }}
                         >
                           <Flame
                             size={11}
-                            color={isDark ? '#FB923C' : '#EA580C'}
+                            color={isDark ? '#E87E6B' : '#B8432E'}
                           />
                           <Text
                             style={{
                               fontSize: 10.5,
-                              fontWeight: '800',
-                              color: isDark ? '#FB923C' : '#EA580C',
+                              fontWeight: '600',
+                              color: isDark ? '#E87E6B' : '#B8432E',
                               fontVariant: ['tabular-nums'],
                             }}
                           >
@@ -478,8 +488,8 @@ export default function ActivityTrackerScreen() {
                                 backgroundColor: doneDay
                                   ? palette.accent
                                   : isDark
-                                    ? '#26344E'
-                                    : '#E2E8F0',
+                                    ? '#2A2E37'
+                                    : theme.surfaceContainerHigh,
                               }}
                             />
                           );
@@ -504,25 +514,29 @@ export default function ActivityTrackerScreen() {
         )}
       </ScrollView>
 
-      <ActivityFormModal
-        visible={formVisible}
-        editingActivity={editingActivity}
-        initialDateISO={selectedDateISO}
-        onClose={() => {
-          setFormVisible(false);
-          setEditingActivity(null);
-        }}
-      />
+      {formVisible && (
+        <ActivityFormModal
+          visible={formVisible}
+          editingActivity={editingActivity}
+          initialDateISO={selectedDateISO}
+          onClose={() => {
+            setFormVisible(false);
+            setEditingActivity(null);
+          }}
+        />
+      )}
 
-      <NepaliCalendarModal
-        visible={showCalendar}
-        selectedDateISO={selectedDateISO}
-        onSelectDate={(iso) => setSelectedDateISO(iso)}
-        onClose={() => setShowCalendar(false)}
-        accentColor={palette.accent}
-        title="Select Date"
-        markedDates={markedDates}
-      />
+      {showCalendar && (
+        <NepaliCalendarModal
+          visible={showCalendar}
+          selectedDateISO={selectedDateISO}
+          onSelectDate={(iso) => setSelectedDateISO(iso)}
+          onClose={() => setShowCalendar(false)}
+          accentColor={palette.accent}
+          title="Select Date"
+          markedDates={markedDates}
+        />
+      )}
 
       <UndoSnackbar
         visible={Boolean(deletedActUndo)}
@@ -557,11 +571,12 @@ const styles = StyleSheet.create({
   },
   screenTitle: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   screenSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
     marginTop: 2,
   },
   addBtn: {
@@ -570,12 +585,12 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 999,
+    borderRadius: 10,
   },
   addBtnText: {
     color: '#FFFFFF',
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   overviewCard: {
     borderRadius: 22,
@@ -596,7 +611,7 @@ const styles = StyleSheet.create({
   },
   activeDateMain: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   activeDateSub: {
@@ -607,14 +622,14 @@ const styles = StyleSheet.create({
   viewModeToggle: {
     flexDirection: 'row',
     padding: 3,
-    borderRadius: 999,
+    borderRadius: 10,
     marginBottom: 14,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
   },
   viewModeBtn: {
     flex: 1,
     paddingVertical: 7,
-    borderRadius: 999,
+    borderRadius: 10,
     alignItems: 'center',
   },
   viewModeBtnActive: {
@@ -622,7 +637,7 @@ const styles = StyleSheet.create({
   },
   viewModeText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   progressSection: {
     gap: 7,
@@ -639,29 +654,29 @@ const styles = StyleSheet.create({
   },
   progressPct: {
     fontSize: 13.5,
-    fontWeight: '900',
-    color: '#A78BFA',
+    fontWeight: '700',
+    color: '#8E520E',
   },
   progressTrack: {
     height: 8,
-    borderRadius: 999,
+    borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
   progressFill: {
     height: '100%',
-    borderRadius: 999,
+    borderRadius: 10,
   },
   filterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   filterChip: {
     paddingHorizontal: 13,
     paddingVertical: 6.5,
-    borderRadius: 999,
+    borderRadius: 10,
     borderWidth: 1,
   },
   filterChipText: {
@@ -677,7 +692,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 14.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   emptySub: {
     fontSize: 12,

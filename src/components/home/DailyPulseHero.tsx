@@ -2,13 +2,14 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   Activity,
   Bell,
+  CalendarCheck,
   ChevronRight,
-  Sparkles,
   Target,
 } from 'lucide-react-native';
 import Svg, { Circle as SvgCircle } from 'react-native-svg';
 import { HeroCard } from '../ui/HeroCard';
 import { CurrencyDisplayer } from '../finance/FinanceDisplay';
+import { getThemeColors } from '../../theme/colors';
 import { AppSettings } from '../../types';
 
 export interface NextUpSpotlight {
@@ -20,9 +21,20 @@ export interface NextUpSpotlight {
   id: string;
 }
 
+/** Resolves the NPT hour to a distinct dawn/day/dusk/night greeting. */
+function getGreetingPhase(hour: number): string {
+  const h = ((Math.floor(hour) % 24) + 24) % 24;
+  if (h < 4) return 'Still dreaming?';
+  if (h < 6) return 'Good dawn';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  if (h < 20) return 'Good evening';
+  return 'Good night';
+}
+
 interface DailyPulseHeroProps {
   isDark: boolean;
-  greetingText: string;
+  hour: number;
   todayTotalTasks: number;
   todayDoneTasks: number;
   dailyProgressPct: number;
@@ -42,7 +54,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export function DailyPulseHero({
   isDark,
-  greetingText,
+  hour,
   todayTotalTasks,
   todayDoneTasks,
   dailyProgressPct,
@@ -56,6 +68,8 @@ export function DailyPulseHero({
   onPressSpent,
   onPressNetWorth,
 }: DailyPulseHeroProps) {
+  const greeting = getGreetingPhase(hour);
+
   const statusCopy =
     todayTotalTasks === 0
       ? 'No tasks scheduled today'
@@ -63,61 +77,48 @@ export function DailyPulseHero({
         ? `All ${todayTotalTasks} daily tasks completed`
         : `${todayDoneTasks} of ${todayTotalTasks} done today`;
 
-  const cardStyle = isDark
-    ? { backgroundColor: '#151F32', borderColor: '#26344E' }
-    : {
-        backgroundColor: '#FFFFFF',
-        borderColor: '#E2E8F0',
-        shadowOpacity: 0.07,
-      };
-
-  const labelColor = isDark ? 'rgba(248, 250, 252, 0.56)' : '#64748B';
-  const titleColor = isDark ? '#FFFFFF' : '#0F172A';
-  const subColor = isDark ? 'rgba(248, 250, 252, 0.7)' : '#475569';
-  const ringTrack = isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0';
-  const ringStroke =
-    dailyProgressPct === 100
+  const theme = getThemeColors(isDark);
+  const ink = theme.textPrimary;
+  const muted = theme.textMuted;
+  const surfaceHigh = theme.surfaceContainerHigh;
+  const border = theme.border;
+  const ringTrack = isDark ? '#2A2E37' : '#DDD8CD';
+  const ringStroke = isDark ? '#4CC38A' : '#1B6B4A';
+  const nextUpAccent =
+    nextUp.kind === 'reminder'
       ? isDark
-        ? '#34D399'
-        : '#059669'
-      : isDark
-        ? '#A78BFA'
-        : '#6366F1';
-  const subSurfaceStyle = isDark
-    ? { backgroundColor: 'rgba(255, 255, 255, 0.07)', borderColor: 'transparent', borderWidth: 0 }
-    : { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', borderWidth: 1 };
-  const nextUpSurfaceStyle = isDark
-    ? { backgroundColor: 'rgba(255, 255, 255, 0.08)', borderColor: 'transparent', borderWidth: 0 }
-    : { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1 };
-  const nextUpAccent = isDark
-    ? nextUp.accent
-    : nextUp.kind === 'reminder'
-      ? '#EA580C'
+        ? '#E87E6B'
+        : '#B8432E'
       : nextUp.kind === 'habit'
-        ? '#7C3AED'
+        ? isDark
+          ? '#E5A94E'
+          : '#8E520E'
         : nextUp.kind === 'goal'
-          ? '#059669'
-          : '#0284C7';
-  const spentColor = isDark ? '#FFFFFF' : '#0F172A';
-  const netWorthColor = isDark ? '#38BDF8' : '#0284C7';
-  const chevronColor = isDark ? 'rgba(248, 250, 252, 0.5)' : '#64748B';
+          ? isDark
+            ? '#4CC38A'
+            : '#1B6B4A'
+          : isDark
+            ? '#5EA8D6'
+            : '#1C5D7A';
 
   return (
-    <HeroCard isDark={isDark} style={cardStyle}>
+    <HeroCard isDark={isDark}>
       <View style={styles.pulseTopRow}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.heroLabel, { color: labelColor }]}>
-            TODAY'S PULSE
-          </Text>
+          <View style={styles.greetingMetaRow}>
+            <Text style={[styles.heroLabel, { color: muted }]}>
+              TODAY'S PULSE
+            </Text>
+          </View>
           <Text
-            style={[styles.pulseGreeting, { color: titleColor }]}
-            numberOfLines={1}
+            style={[styles.pulseGreeting, { color: ink }]}
+            numberOfLines={2}
           >
-            {greetingText}
+            {greeting}
           </Text>
           <Text
-            style={[styles.pulseSubtext, { color: subColor }]}
-            numberOfLines={1}
+            style={[styles.pulseSubtext, { color: theme.textSecondary }]}
+            numberOfLines={2}
           >
             {statusCopy}
           </Text>
@@ -136,7 +137,7 @@ export function DailyPulseHero({
               cy={31}
               r={RING_RADIUS}
               stroke={ringTrack}
-              strokeWidth={5.5}
+              strokeWidth={5}
               fill="none"
             />
             <SvgCircle
@@ -144,19 +145,17 @@ export function DailyPulseHero({
               cy={31}
               r={RING_RADIUS}
               stroke={ringStroke}
-              strokeWidth={5.5}
+              strokeWidth={5}
               strokeLinecap="round"
               fill="none"
               strokeDasharray={RING_CIRCUMFERENCE}
-              strokeDashoffset={
-                RING_CIRCUMFERENCE * (1 - dailyProgressPct / 100)
-              }
+              strokeDashoffset={RING_CIRCUMFERENCE * (1 - dailyProgressPct / 100)}
               rotation={-90}
               origin="31, 31"
             />
           </Svg>
           <View style={styles.ringCenter}>
-            <Text style={[styles.ringPctText, { color: titleColor }]}>
+            <Text style={[styles.ringPctText, { color: ink }]}>
               {dailyProgressPct}%
             </Text>
           </View>
@@ -166,22 +165,20 @@ export function DailyPulseHero({
       <TouchableOpacity
         activeOpacity={0.82}
         onPress={onPressNextUp}
-        style={[styles.nextUpBar, nextUpSurfaceStyle]}
+        style={[
+          styles.nextUpBar,
+          { backgroundColor: surfaceHigh, borderColor: border },
+        ]}
       >
-        <View
-          style={[
-            styles.nextUpIconBox,
-            { backgroundColor: `${nextUpAccent}1E` },
-          ]}
-        >
+        <View style={[styles.nextUpIconBox, { borderColor: border }]}>
           {nextUp.kind === 'reminder' ? (
-            <Bell size={16} color={nextUpAccent} />
+            <Bell size={15} color={nextUpAccent} strokeWidth={1.7} />
           ) : nextUp.kind === 'habit' ? (
-            <Activity size={16} color={nextUpAccent} />
+            <Activity size={15} color={nextUpAccent} strokeWidth={1.7} />
           ) : nextUp.kind === 'goal' ? (
-            <Target size={16} color={nextUpAccent} />
+            <Target size={15} color={nextUpAccent} strokeWidth={1.7} />
           ) : (
-            <Sparkles size={16} color={nextUpAccent} />
+            <CalendarCheck size={15} color={nextUpAccent} strokeWidth={1.7} />
           )}
         </View>
 
@@ -190,46 +187,39 @@ export function DailyPulseHero({
             {nextUp.tag}
           </Text>
           <Text
-            style={[styles.nextUpTitle, { color: titleColor }]}
+            style={[styles.nextUpTitle, { color: ink }]}
             numberOfLines={1}
           >
             {nextUp.title}
           </Text>
           <Text
-            style={[styles.nextUpMeta, { color: subColor }]}
+            style={[styles.nextUpMeta, { color: muted }]}
             numberOfLines={1}
           >
             {nextUp.meta}
           </Text>
         </View>
 
-        <ChevronRight size={17} color={chevronColor} />
+        <ChevronRight size={17} color={muted} />
       </TouchableOpacity>
 
       <View style={styles.heroFlowPair}>
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={onPressSpent}
-          style={[styles.heroFlowGlass, subSurfaceStyle]}
+          style={[
+            styles.heroFlowSurface,
+            { backgroundColor: surfaceHigh, borderColor: border },
+          ]}
         >
-          <View style={styles.flowTagRow}>
-            <View
-              style={[
-                styles.flowDot,
-                { backgroundColor: isDark ? '#FB7185' : '#E11D48' },
-              ]}
-            />
-            <Text style={[styles.heroFlowLabel, { color: subColor }]}>
-              Spent Today
-            </Text>
-          </View>
+          <Text style={[styles.heroFlowLabel, { color: muted }]}>SPENT TODAY</Text>
           <CurrencyDisplayer
             amount={spentToday}
             currency={currency}
             isDark={isDark}
             privateMode={privateMode}
             size="md"
-            color={spentColor}
+            color={ink}
             compact={spentToday >= 1000000}
           />
         </TouchableOpacity>
@@ -237,21 +227,19 @@ export function DailyPulseHero({
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={onPressNetWorth}
-          style={[styles.heroFlowGlass, subSurfaceStyle]}
+          style={[
+            styles.heroFlowSurface,
+            { backgroundColor: surfaceHigh, borderColor: border },
+          ]}
         >
-          <View style={styles.flowTagRow}>
-            <View style={[styles.flowDot, { backgroundColor: netWorthColor }]} />
-            <Text style={[styles.heroFlowLabel, { color: subColor }]}>
-              Net Worth
-            </Text>
-          </View>
+          <Text style={[styles.heroFlowLabel, { color: muted }]}>NET WORTH</Text>
           <CurrencyDisplayer
             amount={totalNetWorth}
             currency={currency}
             isDark={isDark}
             privateMode={privateMode}
             size="md"
-            color={netWorthColor}
+            color={ink}
             compact={totalNetWorth >= 1000000}
           />
         </TouchableOpacity>
@@ -266,25 +254,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   heroLabel: {
     fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-    color: 'rgba(248, 250, 252, 0.56)',
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    flexShrink: 1,
+  },
+  greetingMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 7,
+    rowGap: 4,
+    marginBottom: 2,
   },
   pulseGreeting: {
     fontSize: 20,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: -0.4,
-    marginTop: 2,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    marginTop: 3,
   },
   pulseSubtext: {
     fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(248, 250, 252, 0.7)',
+    fontWeight: '500',
     marginTop: 2,
   },
   ringWrap: {
@@ -300,68 +294,57 @@ const styles = StyleSheet.create({
   },
   ringPctText: {
     fontSize: 13,
-    fontWeight: '900',
-    color: '#FFFFFF',
+    fontWeight: '700',
   },
   nextUpBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 15,
+    borderRadius: 12,
+    borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    marginBottom: 11,
+    marginBottom: 10,
   },
   nextUpIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   nextUpTag: {
     fontSize: 9.5,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 0.8,
+    textTransform: 'uppercase',
   },
   nextUpTitle: {
     fontSize: 13.5,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontWeight: '600',
     marginTop: 1,
   },
   nextUpMeta: {
     fontSize: 11,
-    fontWeight: '600',
-    color: 'rgba(248, 250, 252, 0.65)',
+    fontWeight: '500',
     marginTop: 1,
   },
   heroFlowPair: {
     flexDirection: 'row',
     gap: 10,
   },
-  heroFlowGlass: {
+  heroFlowSurface: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderRadius: 15,
+    borderRadius: 12,
+    borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 4,
   },
-  flowTagRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  flowDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
   heroFlowLabel: {
-    fontSize: 11,
+    fontSize: 9.5,
     fontWeight: '700',
-    color: 'rgba(248, 250, 252, 0.72)',
+    letterSpacing: 0.8,
   },
 });

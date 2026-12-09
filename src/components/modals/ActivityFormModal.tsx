@@ -31,6 +31,7 @@ import {
   getNowInNPT,
 } from '../../utils/nepaliDate';
 import { sanitizeDecimalInput } from '../../utils/numberInput';
+import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
 interface ActivityFormModalProps {
@@ -59,14 +60,20 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
   initialDateISO,
   onClose,
 }) => {
-  const { settings, addActivity, editActivity, isSubmitting } = useVaultStore(
-    useShallow((s) => ({
-      settings: s.settings,
-      addActivity: s.addActivity,
-      editActivity: s.editActivity,
-      isSubmitting: s.isSubmitting,
-    }))
-  );
+  const { settings, updateSettings, addActivity, editActivity, isSubmitting } =
+    useVaultStore(
+      useShallow((s) => ({
+        settings: s.settings,
+        updateSettings: s.updateSettings,
+        addActivity: s.addActivity,
+        editActivity: s.editActivity,
+        isSubmitting: s.isSubmitting,
+      }))
+    );
+  const activityCategories =
+    settings.customCategories?.activity ?? ACTIVITY_CATEGORIES;
+  const activityUnits =
+    settings.customActivityUnits ?? COMMON_ACTIVITY_UNITS;
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
   const palette = getSectionPalette('tracker', isDark);
@@ -185,7 +192,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
               borderRadius: 2,
               alignSelf: 'center',
               marginBottom: 10,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#CBD5E1',
+              backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : '#D7D8D0',
             }}
           />
           <View style={styles.headerRow}>
@@ -227,116 +234,82 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.title ? '#DC2626' : theme.border,
+                        borderColor: errors.title ? '#BD342D' : theme.border,
                       },
                     ]}
                   />
                 )}
               />
               {errors.title && (
-                <Text style={styles.errorText}>{errors.title.message}</Text>
+                <Text style={[styles.errorText, { color: theme.expense }]}>{errors.title.message}</Text>
               )}
             </View>
 
-            {/* Amount + 4 Quick Unit Chips */}
+            {/* Amount */}
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Amount & Unit
+                Amount
               </Text>
-              <View style={styles.amountUnitRow}>
-                <TextInput
-                  value={numInput}
-                  onChangeText={(txt) => {
-                    const { text, value } = sanitizeDecimalInput(txt);
-                    setNumInput(text);
-                    setValue('numericValue', value, { shouldValidate: true });
-                  }}
-                  keyboardType="numeric"
-                  placeholder="30"
-                  placeholderTextColor={theme.textMuted}
-                  style={[
-                    styles.numInput,
-                    {
-                      backgroundColor: theme.inputBg,
-                      color: theme.textPrimary,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                />
-
-                <View style={styles.unitPillsRow}>
-                  {COMMON_ACTIVITY_UNITS.map((u) => {
-                    const selected = currentUnit === u;
-                    return (
-                      <TouchableOpacity
-                        key={u}
-                        onPress={() => setValue('unit', u)}
-                        style={[
-                          styles.unitChip,
-                          {
-                            backgroundColor: selected
-                              ? palette.accent
-                              : theme.inputBg,
-                            borderColor: selected
-                              ? palette.accent
-                              : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.unitChipText,
-                            {
-                              color: selected
-                                ? '#FFFFFF'
-                                : theme.textSecondary,
-                            },
-                          ]}
-                        >
-                          {u}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
+              <TextInput
+                value={numInput}
+                onChangeText={(txt) => {
+                  const { text, value } = sanitizeDecimalInput(txt);
+                  setNumInput(text);
+                  setValue('numericValue', value, { shouldValidate: true });
+                }}
+                keyboardType="numeric"
+                placeholder="30"
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: theme.inputBg,
+                    color: theme.textPrimary,
+                    borderColor: theme.border,
+                  },
+                ]}
+              />
             </View>
 
-            {/* 4 Clean Category Options */}
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>
-                Category
-              </Text>
-              <View style={styles.catRow}>
-                {ACTIVITY_CATEGORIES.map((cat) => {
-                  const selected = currentCategory === cat;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() => setValue('category', cat)}
-                      style={[
-                        styles.catBtn,
-                        {
-                          backgroundColor: selected
-                            ? palette.accent
-                            : theme.inputBg,
-                          borderColor: selected ? palette.accent : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.catBtnText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
-                        ]}
-                      >
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+            {/* Unit with + Custom & Edit mode */}
+            <CategorySelector
+              label="Unit"
+              singularLabel="unit"
+              placeholder="Enter custom unit..."
+              presets={activityUnits}
+              defaultPresets={COMMON_ACTIVITY_UNITS}
+              value={currentUnit}
+              onChange={(u) => setValue('unit', u, { shouldValidate: true })}
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customActivityUnits: nextList,
+                })
+              }
+              activeColor={palette.accent}
+              onActiveColor={palette.onAccent}
+              theme={theme}
+              error={errors.unit?.message}
+            />
+
+            {/* Category with + Custom & Edit mode */}
+            <CategorySelector
+              presets={activityCategories}
+              defaultPresets={ACTIVITY_CATEGORIES}
+              value={currentCategory}
+              onChange={(cat) => setValue('category', cat, { shouldValidate: true })}
+              onSaveList={(nextList) =>
+                void updateSettings({
+                  customCategories: {
+                    ...(settings.customCategories || {}),
+                    activity: nextList,
+                  },
+                })
+              }
+              activeColor={palette.accent}
+              onActiveColor={palette.onAccent}
+              theme={theme}
+              error={errors.category?.message}
+            />
 
             {/* Repeat Schedule: Everyday / Sun-Fri / Once */}
             <View style={styles.fieldGroup}>
@@ -369,7 +342,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
                       <Text
                         style={[
                           styles.catBtnText,
-                          { color: selected ? '#FFFFFF' : theme.textPrimary },
+                          { color: selected ? palette.onAccent : theme.textPrimary },
                         ]}
                       >
                         {opt.label}
@@ -446,8 +419,8 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
                 },
               ]}
             >
-              <Check size={18} color="#FFFFFF" />
-              <Text style={styles.submitBtnText}>
+              <Check size={18} color={palette.onAccent} />
+              <Text style={[styles.submitBtnText, { color: palette.onAccent }]}>
                 {editingActivity ? 'Update' : 'Save Habit'}
               </Text>
             </TouchableOpacity>
@@ -500,7 +473,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   closeBtn: {
     padding: 4,
@@ -585,7 +558,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   errorText: {
-    color: '#DC2626',
+    color: '#BD342D',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',
@@ -602,6 +575,6 @@ const styles = StyleSheet.create({
   submitBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

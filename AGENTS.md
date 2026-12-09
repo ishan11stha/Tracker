@@ -16,7 +16,7 @@ Expo ships breaking changes every SDK release. Before writing code that touches 
 - **Required verification before declaring any task done**:
   ```powershell
   npm run typecheck   # tsc --noEmit
-  npm run verify      # node scripts/verify-vault.ts (all 16 core suites)
+  npm run verify      # node scripts/verify-vault.ts (all 22 core suites)
   ```
 - Always install Expo modules via `npx expo install <package>` so SDK-compatible versions are resolved.
 
@@ -29,7 +29,7 @@ Expo ships breaking changes every SDK release. Before writing code that touches 
 
 ## UI, Layout & Performance Standards
 
-- **Design System**: Use the unified **Hero Card** (`src/components/ui/HeroCard.tsx`) across all main tabs with crisp light/dark contrast. Avoid duplicating Money's Net Balance card on Home (Home uses the Today's Pulse + Next Up + Spent Today / Net Worth hero).
+- **Design System**: Use the unified **Hero Card** (`src/components/ui/HeroCard.tsx`) across all main tabs with crisp light/dark contrast. The current language is warm paper (`#F3F1EA`), ink (`#1C1E1C`), hairline borders, and one muted mineral accent per section — **no gradients, neon hues, glow shadows, or rainbow icon chips**. Avoid duplicating Money's Net Balance card on Home (Home uses the Today's Pulse + Next Up + Spent Today / Net Worth hero).
 - **Compact Spacing (No Excess Whitespace)**: Keep outer screen padding compact (`paddingHorizontal: 14`, `paddingTop: 10`, `paddingBottom: 22`), card gaps `12px`, and hero padding `14–16px`. Keep Home's quick dock and 4-module pulse strip icon-only (no noisy text labels).
 - **Header Controls**: Home top-right has **Light/Dark Theme (`Sun`/`Moon`)** + **Settings**; **Private Mode (`Eye`/`EyeOff`)** lives in Money's Balance Hero card.
 - **Responsiveness**:

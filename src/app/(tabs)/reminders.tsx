@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -19,19 +23,26 @@ import {
   Clock,
   Plus,
   Repeat,
+  RotateCcw,
   Trash2,
   Vibrate,
   Volume2,
+  X,
+  XCircle,
 } from 'lucide-react-native';
 import { useVaultStore } from '../../store/useVaultStore';
 import { getSectionPalette, getThemeColors } from '../../theme/colors';
 import { LAYOUT } from '../../theme/layout';
 import {
+  AD_MONTHS_EN,
   BS_MONTHS_EN,
   BS_MONTHS_NE,
+  WEEKDAYS_SHORT_EN,
   WEEKDAYS_SHORT_NE,
   adToBs,
+  buildADMonthGrid,
   buildBSMonthGrid,
+  formatADDateFull,
   formatBSDateNepali,
   formatTimeString,
   toNepaliDigits,
@@ -40,12 +51,17 @@ import { useCurrentNPT } from '../../hooks/useCurrentNPT';
 import {
   ReminderItem,
   formatRecurrenceLabel,
+  getReminderCancelReasonOnDate,
+  isReminderCancelledOnDate,
   isReminderCompletedOnDate,
   isReminderScheduledOnDate,
 } from '../../types';
 import { ReminderFormModal } from '../../components/modals/ReminderFormModal';
 import { triggerImmediateReminderAlert } from '../../utils/notifications';
-import { compareRemindersByNextOccurrence } from '../../utils/dateRecurrence';
+import {
+  compareRemindersByNextOccurrence,
+  isReminderOverdueOnDate,
+} from '../../utils/dateRecurrence';
 import {
   HeroCard,
   HeroPillTabs,
@@ -68,6 +84,8 @@ export default function RemindersScreen() {
     reminders,
     addReminder,
     toggleReminderCompleted,
+    cancelReminder,
+    restoreCancelledReminder,
     removeReminder,
   } = useVaultStore(
     useShallow((s) => ({
@@ -75,6 +93,8 @@ export default function RemindersScreen() {
       reminders: s.reminders,
       addReminder: s.addReminder,
       toggleReminderCompleted: s.toggleReminderCompleted,
+      cancelReminder: s.cancelReminder,
+      restoreCancelledReminder: s.restoreCancelledReminder,
       removeReminder: s.removeReminder,
     }))
   );
@@ -83,9 +103,6 @@ export default function RemindersScreen() {
   const palette = getSectionPalette('reminders', isDark);
 
   const nptNow = useCurrentNPT();
-  const currentTime24 = `${String(nptNow.hours).padStart(2, '0')}:${String(
-    nptNow.minutes
-  ).padStart(2, '0')}`;
   const nowAnchor = useMemo(
     () => new Date(),
     [nptNow.isoDate, nptNow.hours, nptNow.minutes]
@@ -94,23 +111,24 @@ export default function RemindersScreen() {
 
   const [activeTab, setActiveTab] = useState<ReminderTabKey>('upcoming');
   const [formVisible, setFormVisible] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<ReminderItem | null>(null);
+  const [cancelTargetDateISO, setCancelTargetDateISO] = useState<string>(
+    nptNow.isoDate
+  );
+  const [cancelReason, setCancelReason] = useState('');
   const [editingReminder, setEditingReminder] =
     useState<ReminderItem | null>(null);
 
   // Calendar view state
+  const isBS = settings.preferredCalendar === 'BS';
   const [calBSYear, setCalBSYear] = useState(todayBS.year);
   const [calBSMonth, setCalBSMonth] = useState(todayBS.month);
+  const [calADYear, setCalADYear] = useState(nptNow.year);
+  const [calADMonth, setCalADMonth] = useState(nptNow.month);
   const [selectedCalDateISO, setSelectedCalDateISO] = useState(nptNow.isoDate);
 
-  const isReminderOverdue = (r: ReminderItem) => {
-    if (r.isCompleted) return false;
-    // Repeating alarms (Everyday / Weekdays) roll forward automatically and are never overdue
-    if (r.recurrence && r.recurrence !== 'none') return false;
-    if (r.dateISO < nptNow.isoDate) return true;
-    if (r.dateISO === nptNow.isoDate && r.timeString < currentTime24)
-      return true;
-    return false;
-  };
+  const isReminderOverdue = (r: ReminderItem) =>
+    isReminderOverdueOnDate(r, nowAnchor);
 
   const categorized = useMemo(() => {
     const upcoming: ReminderItem[] = [];
@@ -118,7 +136,10 @@ export default function RemindersScreen() {
     const completed: ReminderItem[] = [];
 
     for (const r of reminders) {
-      if (isReminderCompletedOnDate(r, nptNow.isoDate)) {
+      if (
+        isReminderCancelledOnDate(r, nptNow.isoDate) ||
+        isReminderCompletedOnDate(r, nptNow.isoDate)
+      ) {
         completed.push(r);
       } else if (isReminderOverdue(r)) {
         overdue.push(r);
@@ -132,7 +153,7 @@ export default function RemindersScreen() {
       `${b.dateISO}T${b.timeString}`.localeCompare(`${a.dateISO}T${a.timeString}`)
     );
     return { upcoming, overdue, completed };
-  }, [reminders, nptNow.isoDate, currentTime24, nowAnchor]);
+  }, [reminders, nptNow.isoDate, nowAnchor]);
 
   const displayedList = useMemo(() => {
     if (activeTab === 'upcoming') return categorized.upcoming;
@@ -143,35 +164,63 @@ export default function RemindersScreen() {
       .sort((a, b) => a.timeString.localeCompare(b.timeString));
   }, [activeTab, categorized, reminders, selectedCalDateISO]);
 
-  // BS Calendar grid for Calendar View tab
+  // Only build the calendar grid when the Calendar tab is active
   const calendarGrid = useMemo(
-    () => buildBSMonthGrid(calBSYear, calBSMonth),
-    [calBSYear, calBSMonth]
+    () =>
+      activeTab === 'calendar'
+        ? isBS
+          ? buildBSMonthGrid(calBSYear, calBSMonth)
+          : buildADMonthGrid(calADYear, calADMonth)
+        : { leadingEmptyDays: 0, days: [] },
+    [activeTab, isBS, calBSYear, calBSMonth, calADYear, calADMonth]
   );
 
   const remindersByDate = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const r of reminders) {
-      map[r.dateISO] = (map[r.dateISO] || 0) + 1;
+    if (activeTab !== 'calendar') return map;
+    for (const day of calendarGrid.days) {
+      let count = 0;
+      for (const r of reminders) {
+        if (isReminderScheduledOnDate(r, day.isoDate)) count += 1;
+      }
+      if (count > 0) map[day.isoDate] = count;
     }
     return map;
-  }, [reminders]);
+  }, [activeTab, calendarGrid.days, reminders]);
 
   const handlePrevMonth = () => {
-    if (calBSMonth === 1) {
-      setCalBSYear((y) => Math.max(2000, y - 1));
-      setCalBSMonth(12);
+    if (isBS) {
+      if (calBSMonth === 1) {
+        setCalBSYear((y) => Math.max(2000, y - 1));
+        setCalBSMonth(12);
+      } else {
+        setCalBSMonth((m) => m - 1);
+      }
     } else {
-      setCalBSMonth((m) => m - 1);
+      if (calADMonth === 1) {
+        setCalADYear((y) => y - 1);
+        setCalADMonth(12);
+      } else {
+        setCalADMonth((m) => m - 1);
+      }
     }
   };
 
   const handleNextMonth = () => {
-    if (calBSMonth === 12) {
-      setCalBSYear((y) => Math.min(2099, y + 1));
-      setCalBSMonth(1);
+    if (isBS) {
+      if (calBSMonth === 12) {
+        setCalBSYear((y) => Math.min(2099, y + 1));
+        setCalBSMonth(1);
+      } else {
+        setCalBSMonth((m) => m + 1);
+      }
     } else {
-      setCalBSMonth((m) => m + 1);
+      if (calADMonth === 12) {
+        setCalADYear((y) => y + 1);
+        setCalADMonth(1);
+      } else {
+        setCalADMonth((m) => m + 1);
+      }
     }
   };
 
@@ -214,11 +263,11 @@ export default function RemindersScreen() {
         {/* Header */}
         <View style={styles.headerRow}>
           <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={[styles.screenTitle, { color: theme.textPrimary }]}>
+            <Text style={[styles.screenTitle, { color: palette.accentText }]}>
               Reminders
             </Text>
             <Text
-              style={[styles.screenSubtitle, { color: theme.textMuted }]}
+              style={[styles.screenSubtitle, { color: theme.textSecondary }]}
               numberOfLines={1}
             >
               {settings.preferredCalendar === 'BS'
@@ -233,7 +282,7 @@ export default function RemindersScreen() {
             }}
             style={[styles.addBtn, { backgroundColor: palette.accent }]}
           >
-            <Plus size={15} color={palette.onAccent} strokeWidth={2.5} />
+            <Plus size={15} color={palette.onAccent} strokeWidth={1.8} />
             <Text style={[styles.addBtnText, { color: palette.onAccent }]}>
               Add
             </Text>
@@ -247,16 +296,16 @@ export default function RemindersScreen() {
               style={[
                 styles.heroStatGlass,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.heroStatNum,
-                  { color: isDark ? '#FB923C' : '#EA580C' },
+                  { color: isDark ? '#E87E6B' : '#B8432E' },
                 ]}
               >
                 {categorized.upcoming.length}
@@ -264,7 +313,7 @@ export default function RemindersScreen() {
               <Text
                 style={[
                   styles.heroStatLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 Upcoming
@@ -274,16 +323,16 @@ export default function RemindersScreen() {
               style={[
                 styles.heroStatGlass,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.heroStatNum,
-                  { color: isDark ? '#FB7185' : '#DC2626' },
+                  { color: theme.expense },
                 ]}
               >
                 {categorized.overdue.length}
@@ -291,7 +340,7 @@ export default function RemindersScreen() {
               <Text
                 style={[
                   styles.heroStatLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 Overdue
@@ -301,16 +350,16 @@ export default function RemindersScreen() {
               style={[
                 styles.heroStatGlass,
                 !isDark && {
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: theme.surfaceContainerHigh,
                   borderWidth: 1,
-                  borderColor: '#E2E8F0',
+                  borderColor: theme.border,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.heroStatNum,
-                  { color: isDark ? '#34D399' : '#059669' },
+                  { color: theme.income },
                 ]}
               >
                 {categorized.completed.length}
@@ -318,7 +367,7 @@ export default function RemindersScreen() {
               <Text
                 style={[
                   styles.heroStatLabel,
-                  { color: isDark ? 'rgba(248, 250, 252, 0.68)' : '#475569' },
+                  { color: theme.textMuted },
                 ]}
               >
                 Done
@@ -359,12 +408,16 @@ export default function RemindersScreen() {
                 <Text
                   style={[styles.calMonthTitle, { color: theme.textPrimary }]}
                 >
-                  {BS_MONTHS_NE[calBSMonth - 1]} {toNepaliDigits(calBSYear)}
+                  {isBS
+                    ? `${BS_MONTHS_NE[calBSMonth - 1]} ${toNepaliDigits(calBSYear)}`
+                    : `${AD_MONTHS_EN[calADMonth - 1]} ${calADYear}`}
                 </Text>
                 <Text
                   style={[styles.calMonthSub, { color: theme.textSecondary }]}
                 >
-                  {BS_MONTHS_EN[calBSMonth - 1]} {calBSYear} BS
+                  {isBS
+                    ? `${BS_MONTHS_EN[calBSMonth - 1]} ${calBSYear} BS`
+                    : 'Gregorian Calendar'}
                 </Text>
               </View>
 
@@ -372,19 +425,22 @@ export default function RemindersScreen() {
                 onPress={handleNextMonth}
                 style={[styles.calNavBtn, { borderColor: theme.border }]}
                 accessibilityRole="button"
-                accessibilityLabel="Next Nepali month"
+                accessibilityLabel="Next month"
               >
                 <ChevronRight size={18} color={theme.textPrimary} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.weekRow}>
-              {WEEKDAYS_SHORT_NE.map((w, idx) => (
+              {(isBS ? WEEKDAYS_SHORT_NE : WEEKDAYS_SHORT_EN).map((w, idx) => (
                 <Text
                   key={w}
                   style={[
                     styles.weekLabel,
-                    { color: idx === 6 ? '#DC2626' : theme.textSecondary },
+                    {
+                      color:
+                        isBS && idx === 6 ? theme.expense : theme.textSecondary,
+                    },
                   ]}
                 >
                   {w}
@@ -411,10 +467,11 @@ export default function RemindersScreen() {
                     style={styles.calCell}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
-                    accessibilityLabel={`${formatBSDateNepali(
-                      adToBs(cell.isoDate),
-                      true
-                    )}${count > 0 ? `, ${count} reminders` : ''}`}
+                    accessibilityLabel={`${
+                      isBS
+                        ? formatBSDateNepali(adToBs(cell.isoDate), true)
+                        : formatADDateFull(cell.isoDate)
+                    }${count > 0 ? `, ${count} reminders` : ''}`}
                   >
                     <View
                       style={[
@@ -434,15 +491,13 @@ export default function RemindersScreen() {
                           {
                             color: isSelected
                               ? palette.onAccent
-                              : cell.weekday === 6
-                              ? isDark
-                                ? '#F87171'
-                                : '#DC2626'
-                              : theme.textPrimary,
+                              : isBS && cell.weekday === 6
+                                ? theme.expense
+                                : theme.textPrimary,
                           },
                         ]}
                       >
-                        {toNepaliDigits(cell.bsDay)}
+                        {isBS ? toNepaliDigits(cell.bsDay) : String(cell.adDay)}
                       </Text>
                       {count > 0 && (
                         <View
@@ -474,7 +529,9 @@ export default function RemindersScreen() {
                   { color: theme.textPrimary },
                 ]}
               >
-                {formatBSDateNepali(adToBs(selectedCalDateISO), true)}
+                {isBS
+                  ? formatBSDateNepali(adToBs(selectedCalDateISO), true)
+                  : formatADDateFull(selectedCalDateISO)}
               </Text>
               <TouchableOpacity
                 onPress={() => {
@@ -483,7 +540,7 @@ export default function RemindersScreen() {
                 }}
               >
                 <Text
-                  style={[styles.addOnDateLink, { color: palette.accent }]}
+                  style={[styles.addOnDateLink, { color: palette.accentText }]}
                 >
                   + Add on this date
                 </Text>
@@ -509,23 +566,28 @@ export default function RemindersScreen() {
         ) : (
           displayedList.map((rem) => {
             const bs = adToBs(rem.dateISO);
-            const overdue = isReminderOverdue(rem);
+            const activeDateISO =
+              activeTab === 'calendar' ? selectedCalDateISO : nptNow.isoDate;
+            const checkedOnDate = isReminderCompletedOnDate(rem, activeDateISO);
+            const cancelReasonOnDate = getReminderCancelReasonOnDate(
+              rem,
+              activeDateISO
+            );
+            const overdue =
+              activeTab === 'calendar'
+                ? selectedCalDateISO < nptNow.isoDate &&
+                  !checkedOnDate &&
+                  !cancelReasonOnDate
+                : isReminderOverdue(rem);
             const isRepeating = Boolean(
               rem.recurrence && rem.recurrence !== 'none'
             );
-            const checkedToday = isReminderCompletedOnDate(rem, nptNow.isoDate);
             const priorityColor =
               rem.priority === 'High'
-                ? isDark
-                  ? '#F87171'
-                  : '#DC2626'
+                ? theme.expense
                 : rem.priority === 'Medium'
-                ? isDark
-                  ? '#FBBF24'
-                  : '#B45309'
-                : isDark
-                ? '#60A5FA'
-                : '#1D4ED8';
+                ? theme.warning
+                : theme.info;
 
             return (
               <View
@@ -534,28 +596,24 @@ export default function RemindersScreen() {
                   styles.reminderCard,
                   {
                     backgroundColor: theme.card,
-                    borderColor: overdue
-                      ? isDark
-                        ? '#EF4444'
-                        : '#FCA5A5'
-                      : theme.border,
+                    borderColor: overdue ? theme.expense : theme.border,
                   },
                 ]}
               >
                 <View style={styles.remTopRow}>
                   <TouchableOpacity
                     onPress={() =>
-                      toggleReminderCompleted(rem.id, nptNow.isoDate)
+                      toggleReminderCompleted(rem.id, activeDateISO)
                     }
                     style={styles.checkWrap}
                     accessibilityRole="checkbox"
-                    accessibilityState={{ checked: checkedToday }}
+                    accessibilityState={{ checked: checkedOnDate }}
                     accessibilityLabel={`Mark ${rem.title} as ${
-                      checkedToday ? 'not completed' : 'completed'
+                      checkedOnDate ? 'not completed' : 'completed'
                     }`}
                   >
-                    {checkedToday ? (
-                      <CheckCircle2 size={24} color="#16A34A" />
+                    {checkedOnDate ? (
+                      <CheckCircle2 size={24} color={theme.income} />
                     ) : (
                       <Circle size={24} color={palette.accent} />
                     )}
@@ -577,10 +635,10 @@ export default function RemindersScreen() {
                           styles.remTitle,
                           {
                             color: theme.textPrimary,
-                            textDecorationLine: checkedToday
+                            textDecorationLine: checkedOnDate
                               ? 'line-through'
                               : 'none',
-                            opacity: checkedToday ? 0.65 : 1,
+                            opacity: checkedOnDate ? 0.65 : 1,
                           },
                         ]}
                       >
@@ -625,7 +683,9 @@ export default function RemindersScreen() {
                               { color: theme.textPrimary },
                             ]}
                           >
-                            {formatBSDateNepali(bs, false)}
+                            {isBS
+                              ? formatBSDateNepali(bs, false)
+                              : formatADDateFull(rem.dateISO)}
                           </Text>
                         </>
                       )}
@@ -640,12 +700,17 @@ export default function RemindersScreen() {
                         {settings.preferredCalendar === 'BS' ? ' NPT' : ''}
                       </Text>
                       {rem.recurrence !== 'none' && (
-                        <View style={styles.recurBadge}>
-                          <Repeat size={11} color={palette.accent} />
+                        <View
+                          style={[
+                            styles.recurBadge,
+                            { backgroundColor: palette.accentSoft },
+                          ]}
+                        >
+                          <Repeat size={11} color={palette.accentText} />
                           <Text
                             style={[
                               styles.recurText,
-                              { color: palette.accent },
+                              { color: palette.accentText },
                             ]}
                           >
                             {formatRecurrenceLabel(rem.recurrence)}
@@ -656,7 +721,8 @@ export default function RemindersScreen() {
                         onPress={() => {
                           void triggerImmediateReminderAlert(
                             rem,
-                            settings.alarmRepeatCount || 1
+                            settings.alarmRepeatCount || 1,
+                            settings.alertVoice
                           );
                         }}
                         accessibilityRole="button"
@@ -667,19 +733,19 @@ export default function RemindersScreen() {
                               ? 'Vibrate'
                               : 'Alarm and Vibrate'
                         } alert for ${rem.title}`}
-                        style={styles.recurBadge}
+                        style={[styles.recurBadge, { backgroundColor: palette.accentSoft }]}
                       >
                         {rem.alertMode === 'alarm' ? (
-                          <Volume2 size={11} color={palette.accent} />
+                          <Volume2 size={11} color={palette.accentText} />
                         ) : rem.alertMode === 'vibrate' ? (
-                          <Vibrate size={11} color={palette.accent} />
+                          <Vibrate size={11} color={palette.accentText} />
                         ) : (
-                          <Bell size={11} color={palette.accent} />
+                          <Bell size={11} color={palette.accentText} />
                         )}
                         <Text
                           style={[
                             styles.recurText,
-                            { color: palette.accent },
+                            { color: palette.accentText },
                           ]}
                         >
                           {rem.alertMode === 'alarm'
@@ -691,30 +757,53 @@ export default function RemindersScreen() {
                       </TouchableOpacity>
                     </View>
 
-                    {isRepeating && checkedToday && (
+                    {isRepeating && checkedOnDate && (
                       <View
                         style={[
                           styles.overdueBanner,
                           {
                             backgroundColor: isDark
-                              ? 'rgba(16, 185, 129, 0.14)'
-                              : '#ECFDF5',
+                              ? 'rgba(201, 227, 210, 0.12)'
+                              : '#EDF2EE',
                           },
                         ]}
                       >
-                        <CheckCircle2 size={12} color="#16A34A" />
+                        <CheckCircle2 size={12} color={theme.income} />
                         <Text
-                          style={[styles.overdueText, { color: '#16A34A' }]}
+                          style={[styles.overdueText, { color: theme.income }]}
                         >
                           Done for today • Returns to Upcoming next schedule
                         </Text>
                       </View>
                     )}
 
-                    {overdue && (
+                    {cancelReasonOnDate && (
+                      <View
+                        style={[
+                          styles.overdueBanner,
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(230, 122, 115, 0.14)'
+                              : 'rgba(169, 50, 44, 0.09)',
+                            paddingHorizontal: 8,
+                            paddingVertical: 5,
+                            borderRadius: 8,
+                          },
+                        ]}
+                      >
+                        <XCircle size={12} color={theme.expense} />
+                        <Text
+                          style={[styles.overdueText, { color: theme.expense, flex: 1 }]}
+                        >
+                          {isRepeating ? 'Cancelled for this date' : 'Cancelled'} • Reason: {cancelReasonOnDate}
+                        </Text>
+                      </View>
+                    )}
+
+                    {overdue && !cancelReasonOnDate && (
                       <View style={styles.overdueBanner}>
-                        <AlertTriangle size={12} color="#DC2626" />
-                        <Text style={styles.overdueText}>
+                        <AlertTriangle size={12} color={theme.expense} />
+                        <Text style={[styles.overdueText, { color: theme.expense }]}>
                           Overdue in Nepal Standard Time
                         </Text>
                       </View>
@@ -722,6 +811,60 @@ export default function RemindersScreen() {
                   </TouchableOpacity>
 
                   <View style={styles.actionsCol}>
+                    {cancelReasonOnDate && (
+                      <TouchableOpacity
+                        onPress={() => {
+                          void restoreCancelledReminder(rem.id, activeDateISO);
+                        }}
+                        style={[
+                          styles.cancelChipBtn,
+                          {
+                            backgroundColor: theme.incomeBg,
+                            borderColor: theme.income,
+                          },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Restore reminder ${rem.title}`}
+                        hitSlop={6}
+                      >
+                        <RotateCcw size={12} color={theme.income} />
+                        <Text
+                          style={[styles.cancelChipText, { color: theme.income }]}
+                        >
+                          Restore
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {(activeTab === 'upcoming' ||
+                      activeTab === 'overdue' ||
+                      activeTab === 'calendar') &&
+                      !cancelReasonOnDate &&
+                      !checkedOnDate && (
+                        <TouchableOpacity
+                          onPress={() => {
+                            setCancelTarget(rem);
+                            setCancelTargetDateISO(activeDateISO);
+                            setCancelReason('');
+                          }}
+                          style={[
+                            styles.cancelChipBtn,
+                            {
+                              backgroundColor: theme.expenseBg,
+                              borderColor: theme.expense,
+                            },
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Cancel reminder ${rem.title}`}
+                          hitSlop={6}
+                        >
+                          <XCircle size={12} color={theme.expense} />
+                          <Text
+                            style={[styles.cancelChipText, { color: theme.expense }]}
+                          >
+                            Cancel
+                          </Text>
+                        </TouchableOpacity>
+                      )}
                     <TouchableOpacity
                       onPress={() => handleDelete(rem)}
                       style={styles.iconBtn}
@@ -729,7 +872,7 @@ export default function RemindersScreen() {
                       accessibilityLabel={`Delete reminder ${rem.title}`}
                       hitSlop={10}
                     >
-                      <Trash2 size={15} color="#DC2626" />
+                      <Trash2 size={15} color={theme.expense} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -753,17 +896,149 @@ export default function RemindersScreen() {
         )}
       </ScrollView>
 
-      <ReminderFormModal
-        visible={formVisible}
-        editingReminder={editingReminder}
-        initialDateISO={
-          activeTab === 'calendar' ? selectedCalDateISO : nptNow.isoDate
-        }
-        onClose={() => {
-          setFormVisible(false);
-          setEditingReminder(null);
+      {formVisible && (
+        <ReminderFormModal
+          visible={formVisible}
+          editingReminder={editingReminder}
+          initialDateISO={
+            activeTab === 'calendar' ? selectedCalDateISO : nptNow.isoDate
+          }
+          onClose={() => {
+            setFormVisible(false);
+            setEditingReminder(null);
+          }}
+        />
+      )}
+
+      <Modal
+        visible={Boolean(cancelTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setCancelTarget(null);
+          setCancelReason('');
         }}
-      />
+      >
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={[styles.cancelOverlay, { backgroundColor: theme.modalOverlay }]}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              setCancelTarget(null);
+              setCancelReason('');
+            }}
+          />
+          <View
+            style={[
+              styles.cancelDialog,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={styles.cancelHeaderRow}>
+              <Text style={[styles.cancelTitle, { color: theme.textPrimary }]}>
+                Reason
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setCancelTarget(null);
+                  setCancelReason('');
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Close reason dialog"
+              >
+                <X size={18} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {cancelTarget && (
+              <Text
+                style={[styles.cancelSub, { color: theme.textSecondary }]}
+                numberOfLines={2}
+              >
+                Enter a reason to cancel &ldquo;{cancelTarget.title}&rdquo;.
+              </Text>
+            )}
+
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <TextInput
+                value={cancelReason}
+                onChangeText={setCancelReason}
+                placeholder="Write your reason..."
+                placeholderTextColor={theme.textMuted}
+                multiline
+                maxLength={300}
+                autoFocus
+                style={[
+                  styles.cancelInput,
+                  {
+                    backgroundColor: theme.inputBg,
+                    borderColor: cancelReason.trim()
+                      ? palette.accent
+                      : theme.border,
+                    color: theme.textPrimary,
+                  },
+                ]}
+              />
+
+              <View style={styles.cancelBtnsRow}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setCancelTarget(null);
+                    setCancelReason('');
+                  }}
+                  style={[
+                    styles.cancelSecondaryBtn,
+                    {
+                      backgroundColor: theme.inputBg,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.cancelBtnText, { color: theme.textPrimary }]}
+                  >
+                    Back
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={!cancelReason.trim()}
+                  onPress={() => {
+                    if (!cancelTarget || !cancelReason.trim()) return;
+                    const targetId = cancelTarget.id;
+                    const targetDate = cancelTargetDateISO;
+                    const reasonText = cancelReason.trim();
+                    setCancelTarget(null);
+                    setCancelReason('');
+                    void cancelReminder(targetId, reasonText, targetDate);
+                  }}
+                  style={[
+                    styles.cancelPrimaryBtn,
+                    {
+                      backgroundColor: theme.expense,
+                      opacity: cancelReason.trim() ? 1 : 0.45,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.cancelBtnText, { color: '#FFFFFF' }]}>
+                    Cancel Reminder
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       <UndoSnackbar
         visible={Boolean(deletedRemUndo)}
@@ -798,11 +1073,12 @@ const styles = StyleSheet.create({
   },
   screenTitle: {
     fontSize: 22,
-    fontWeight: '900',
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   screenSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
     marginTop: 2,
   },
   addBtn: {
@@ -811,15 +1087,15 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 999,
+    borderRadius: 10,
   },
   addBtnText: {
     color: '#FFFFFF',
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   heroTabsCard: {
-    borderRadius: 22,
+    borderRadius: 18,
     padding: 14,
     borderWidth: 1,
     marginBottom: 12,
@@ -843,7 +1119,7 @@ const styles = StyleSheet.create({
   },
   heroStatNum: {
     fontSize: 19,
-    fontWeight: '900',
+    fontWeight: '700',
   },
   heroStatLabel: {
     fontSize: 11,
@@ -853,7 +1129,7 @@ const styles = StyleSheet.create({
   },
   tabsContainer: {
     flexDirection: 'row',
-    borderRadius: 999,
+    borderRadius: 10,
     padding: 3,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
     gap: 2,
@@ -862,7 +1138,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 7,
     paddingHorizontal: 4,
-    borderRadius: 999,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -871,7 +1147,7 @@ const styles = StyleSheet.create({
   },
   tabButtonText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   calendarCard: {
     borderRadius: 22,
@@ -895,7 +1171,7 @@ const styles = StyleSheet.create({
   },
   calMonthTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   calMonthSub: {
     fontSize: 11,
@@ -949,7 +1225,7 @@ const styles = StyleSheet.create({
   },
   addOnDateLink: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   emptyCard: {
     borderRadius: 18,
@@ -960,7 +1236,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   emptySub: {
     fontSize: 12,
@@ -989,7 +1265,7 @@ const styles = StyleSheet.create({
   remTitle: {
     flex: 1,
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   priorityBadge: {
     paddingHorizontal: 8,
@@ -998,7 +1274,7 @@ const styles = StyleSheet.create({
   },
   priorityBadgeText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   remCategory: {
     fontSize: 12,
@@ -1014,6 +1290,7 @@ const styles = StyleSheet.create({
   dateTimeText: {
     fontSize: 12,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   recurBadge: {
     flexDirection: 'row',
@@ -1022,11 +1299,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-    backgroundColor: '#FFEDD5',
   },
   recurText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '600',
     textTransform: 'capitalize',
   },
   overdueBanner: {
@@ -1036,13 +1312,84 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   overdueText: {
-    color: '#DC2626',
     fontSize: 11,
     fontWeight: '700',
   },
   actionsCol: {
-    gap: 10,
+    gap: 8,
+    alignItems: 'flex-end',
+  },
+  cancelChipBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  cancelChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cancelOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  cancelDialog: {
+    width: '100%',
+    maxWidth: 400,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+  },
+  cancelHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  cancelTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  cancelSub: {
+    fontSize: 13,
+    marginBottom: 12,
+    lineHeight: 18,
+  },
+  cancelInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    minHeight: 84,
+    textAlignVertical: 'top',
+    fontSize: 14,
+  },
+  cancelBtnsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  cancelSecondaryBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  cancelPrimaryBtn: {
+    flex: 1.4,
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  cancelBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   iconBtn: {
     padding: 3,

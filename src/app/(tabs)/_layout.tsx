@@ -1,19 +1,13 @@
 import { StyleSheet, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  Activity,
-  Bell,
-  Home,
-  Package,
-  Wallet,
-} from 'lucide-react-native';
+import { Activity, Bell, Home, Package, Wallet } from 'lucide-react-native';
 import { useVaultStore } from '../../store/useVaultStore';
-import { getSectionPalette, getThemeColors } from '../../theme/colors';
+import { getThemeColors } from '../../theme/colors';
 
 /**
- * Bottom navigation bar with pill indicator and strictly English labels
- * (`Home`, `Money`, `Items`, `Tracker`, `Reminders`).
+ * Bottom navigation: one ink accent, no rainbow pills. Labels stay strictly
+ * English (`Home`, `Money`, `Items`, `Tracker`, `Reminders`).
  */
 export default function TabsLayout() {
   const themeMode = useVaultStore((s) => s.settings.theme);
@@ -22,14 +16,9 @@ export default function TabsLayout() {
   const theme = getThemeColors(isDark);
   const bottomPad = Math.max(10, insets.bottom);
 
-  const dashboardPalette = getSectionPalette('dashboard', isDark);
-  const moneyPalette = getSectionPalette('money', isDark);
-  const itemsPalette = getSectionPalette('items', isDark);
-  const trackerPalette = getSectionPalette('tracker', isDark);
-  const remindersPalette = getSectionPalette('reminders', isDark);
-
   return (
     <Tabs
+      detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
         lazy: true,
@@ -40,17 +29,20 @@ export default function TabsLayout() {
           backgroundColor: theme.tabBar,
           borderTopColor: theme.tabBarBorder,
           borderTopWidth: 1,
-          height: 60 + bottomPad,
-          paddingTop: 6,
+          height: 58 + bottomPad,
+          paddingTop: 7,
           paddingBottom: bottomPad,
-          elevation: 8,
+          elevation: 0,
+          shadowOpacity: 0,
         },
         tabBarLabelStyle: {
           fontSize: 11,
           lineHeight: 15,
-          fontWeight: '700',
+          fontWeight: '600',
+          letterSpacing: 0.1,
           marginTop: 2,
         },
+        tabBarActiveTintColor: theme.textPrimary,
         tabBarInactiveTintColor: theme.textMuted,
       }}
     >
@@ -58,99 +50,78 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarActiveTintColor: dashboardPalette.accent,
           tabBarIcon: ({ color, focused }) => (
             <View
               style={[
-                styles.iconPill,
-                focused && { backgroundColor: `${dashboardPalette.accent}24` },
+                styles.iconFrame,
+                focused && { backgroundColor: theme.surfaceContainerHigh },
               ]}
             >
-              <Home size={20} color={color} strokeWidth={focused ? 2.5 : 1.9} />
+              <Home size={20} color={color} strokeWidth={focused ? 2.2 : 1.7} />
             </View>
           ),
         }}
       />
-
       <Tabs.Screen
         name="money"
         options={{
           title: 'Money',
-          tabBarActiveTintColor: moneyPalette.accent,
           tabBarIcon: ({ color, focused }) => (
             <View
               style={[
-                styles.iconPill,
-                focused && { backgroundColor: `${moneyPalette.accent}24` },
+                styles.iconFrame,
+                focused && { backgroundColor: theme.surfaceContainerHigh },
               ]}
             >
-              <Wallet
-                size={20}
-                color={color}
-                strokeWidth={focused ? 2.5 : 1.9}
-              />
+              <Wallet size={20} color={color} strokeWidth={focused ? 2.2 : 1.7} />
             </View>
           ),
         }}
       />
-
       <Tabs.Screen
         name="items"
         options={{
           title: 'Items',
-          tabBarActiveTintColor: itemsPalette.accent,
           tabBarIcon: ({ color, focused }) => (
             <View
               style={[
-                styles.iconPill,
-                focused && { backgroundColor: `${itemsPalette.accent}24` },
+                styles.iconFrame,
+                focused && { backgroundColor: theme.surfaceContainerHigh },
               ]}
             >
-              <Package
-                size={20}
-                color={color}
-                strokeWidth={focused ? 2.5 : 1.9}
-              />
+              <Package size={20} color={color} strokeWidth={focused ? 2.2 : 1.7} />
             </View>
           ),
         }}
       />
-
       <Tabs.Screen
         name="tracker"
         options={{
           title: 'Tracker',
-          tabBarActiveTintColor: trackerPalette.accent,
           tabBarIcon: ({ color, focused }) => (
             <View
               style={[
-                styles.iconPill,
-                focused && { backgroundColor: `${trackerPalette.accent}24` },
+                styles.iconFrame,
+                focused && { backgroundColor: theme.surfaceContainerHigh },
               ]}
             >
-              <Activity
-                size={20}
-                color={color}
-                strokeWidth={focused ? 2.5 : 1.9}
-              />
+              <Activity size={20} color={color} strokeWidth={focused ? 2.2 : 1.7} />
             </View>
           ),
         }}
       />
-
       <Tabs.Screen
         name="reminders"
         options={{
           title: 'Reminders',
-          tabBarActiveTintColor: remindersPalette.accent,
           tabBarIcon: ({ color, focused }) => (
             <View
               style={[
-                styles.iconPill,
-                focused && { backgroundColor: `${remindersPalette.accent}24` },
+                styles.iconFrame,
+                focused && { backgroundColor: theme.surfaceContainerHigh },
               ]}
             >
-              <Bell size={20} color={color} strokeWidth={focused ? 2.5 : 1.9} />
+              <Bell size={20} color={color} strokeWidth={focused ? 2.2 : 1.7} />
             </View>
           ),
         }}
@@ -160,10 +131,10 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  iconPill: {
-    width: 56,
-    height: 30,
-    borderRadius: 999,
+  iconFrame: {
+    width: 44,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
