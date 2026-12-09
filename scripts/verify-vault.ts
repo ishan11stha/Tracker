@@ -1175,6 +1175,49 @@ assert(
   customTxn.success && customItem.success,
   'Custom category, payment method, and item status must validate cleanly'
 );
+const backupRoundtrip = vaultBackupSchema.safeParse({
+  version: 1,
+  exportedAt: '2026-12-09T00:00:00.000Z',
+  settings: {
+    userName: 'Test',
+    userTitle: '',
+    currency: 'NPR',
+    language: 'en',
+    preferredCalendar: 'BS',
+    timeFormat: '12h',
+    notificationsEnabled: true,
+    theme: 'light',
+    customPaymentMethods: ['Cash', 'Fonepay'],
+    customItemStatuses: ['Owned', 'Under Warranty'],
+    customActivityUnits: ['mins', 'pages'],
+  },
+  transactions: [],
+  items: [],
+  itemHistory: [
+    {
+      id: 'ih_1',
+      itemId: 'item_1',
+      action: 'Updated',
+      previousStatus: 'Owned',
+      newStatus: 'Under Warranty',
+      note: '',
+      timestamp: '2026-12-09T00:00:00.000Z',
+    },
+  ],
+  activities: [],
+  reminders: [
+    {
+      ...campusSeries,
+      completedDates: ['2026-12-08'],
+    },
+  ],
+});
+assert(
+  backupRoundtrip.success &&
+    backupRoundtrip.data.reminders[0].completedDates?.[0] === '2026-12-08' &&
+    backupRoundtrip.data.reminders[0].cancelledDates?.['2026-12-09'] === 'Holiday',
+  'Backup schema must preserve reminder completedDates, cancelledDates, and custom statuses'
+);
 console.log('24. Per-Date Reminder Cancellation & Custom Field Schema Parity: PASSED\n');
 
 console.log('✅ ALL VAULT CORE & ARCHITECTURAL CHECKS PASSED!');

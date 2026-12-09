@@ -608,11 +608,14 @@ export const vaultBackupSchema = z.object({
       itemId: z.string().min(1),
       action: z.string(),
       previousStatus: z
-        .enum(['Owned', 'Borrowed', 'Lent', 'Sold', 'Returned'])
+        .string()
+        .trim()
+        .min(1)
+        .max(32)
         .nullable()
         .optional()
         .transform((val) => val ?? undefined),
-      newStatus: z.enum(['Owned', 'Borrowed', 'Lent', 'Sold', 'Returned']),
+      newStatus: z.string().trim().min(1).max(32),
       note: z.string(),
       timestamp: z.string(),
     })
@@ -628,6 +631,7 @@ export const vaultBackupSchema = z.object({
     reminderSchema.extend({
       id: z.string().min(1),
       isCompleted: z.boolean(),
+      completedDates: z.array(isoDateSchema).optional().default([]),
       notificationId: z.string().optional(),
       createdAt: z.string(),
       updatedAt: z.string(),

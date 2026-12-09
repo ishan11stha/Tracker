@@ -1028,6 +1028,7 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
     }
 
     for (const rem of payload.reminders || []) {
+      const isRepeating = Boolean(rem.recurrence && rem.recurrence !== 'none');
       await db.runAsync(
         `INSERT INTO reminders (id, title, description, dateISO, timeString, priority, category, recurrence, alertMode, isCompleted, completedDates, isCancelled, cancelReason, cancelledDates, notificationId, createdAt, updatedAt)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1041,9 +1042,9 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           rem.category,
           rem.recurrence || 'none',
           rem.alertMode || 'both',
-          rem.isCompleted ? 1 : 0,
+          isRepeating ? 0 : rem.isCompleted ? 1 : 0,
           JSON.stringify(rem.completedDates || []),
-          rem.isCancelled ? 1 : 0,
+          isRepeating ? 0 : rem.isCancelled ? 1 : 0,
           rem.cancelReason || '',
           JSON.stringify(rem.cancelledDates || {}),
           rem.notificationId || '',
