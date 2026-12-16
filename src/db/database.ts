@@ -213,67 +213,33 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     );
   `);
 
-  // Run non-destructive column migrations for existing databases
-  try {
-    await db.execAsync(`ALTER TABLE transactions ADD COLUMN accountId TEXT;`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE transactions ADD COLUMN accountScope TEXT DEFAULT 'Personal';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE transactions ADD COLUMN toAccountId TEXT;`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE transactions ADD COLUMN recurrence TEXT DEFAULT 'none';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE transactions ADD COLUMN imageUri TEXT DEFAULT '';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE reminders ADD COLUMN alertMode TEXT DEFAULT 'both';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE reminders ADD COLUMN completedDates TEXT DEFAULT '[]';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE reminders ADD COLUMN isCancelled INTEGER NOT NULL DEFAULT 0;`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE reminders ADD COLUMN cancelReason TEXT DEFAULT '';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE reminders ADD COLUMN cancelledDates TEXT DEFAULT '{}';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE activities ADD COLUMN repeat TEXT DEFAULT 'once';`);
-  } catch {
-    // Column already exists
-  }
-  try {
-    await db.execAsync(`ALTER TABLE activities ADD COLUMN completedDates TEXT DEFAULT '[]';`);
-  } catch {
-    // Column already exists
-  }
+  // Run non-destructive idempotent column migrations via PRAGMA table_info
+  const ensureColumn = async (
+    table: string,
+    column: string,
+    definition: string
+  ) => {
+    const cols = await db.getAllAsync<{ name: string }>(
+      `PRAGMA table_info(${table})`
+    );
+    if (cols.some((c) => c.name === column)) return;
+    await db.execAsync(
+      `ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`
+    );
+  };
+
+  await ensureColumn('transactions', 'accountId', 'TEXT');
+  await ensureColumn('transactions', 'accountScope', "TEXT DEFAULT 'Personal'");
+  await ensureColumn('transactions', 'toAccountId', 'TEXT');
+  await ensureColumn('transactions', 'recurrence', "TEXT DEFAULT 'none'");
+  await ensureColumn('transactions', 'imageUri', "TEXT DEFAULT ''");
+  await ensureColumn('reminders', 'alertMode', "TEXT DEFAULT 'both'");
+  await ensureColumn('reminders', 'completedDates', "TEXT DEFAULT '[]'");
+  await ensureColumn('reminders', 'isCancelled', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn('reminders', 'cancelReason', "TEXT DEFAULT ''");
+  await ensureColumn('reminders', 'cancelledDates', "TEXT DEFAULT '{}'");
+  await ensureColumn('activities', 'repeat', "TEXT DEFAULT 'once'");
+  await ensureColumn('activities', 'completedDates', "TEXT DEFAULT '[]'");
 
   // Ensure the four foundational wallets exist at zero balance on first run.
   const existingAccounts = await db.getFirstAsync<{ count: number }>(

@@ -48,6 +48,7 @@ import {
 } from '../../utils/numberInput';
 import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
+import { PhotoPreviewModal } from './PhotoPreviewModal';
 
 interface ItemFormModalProps {
   visible: boolean;
@@ -93,6 +94,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const [qtyInput, setQtyInput] = useState('1');
   const [historyNote, setHistoryNote] = useState('');
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [previewPhotoUri, setPreviewPhotoUri] = useState<string | null>(null);
 
   const todayISO = getNowInNPT().isoDate;
 
@@ -496,10 +498,17 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               </Text>
               {currentImageUri ? (
                 <View style={styles.imagePreviewRow}>
-                  <Image
-                    source={{ uri: currentImageUri }}
-                    style={styles.previewImg}
-                  />
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setPreviewPhotoUri(currentImageUri)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Preview item photo"
+                  >
+                    <Image
+                      source={{ uri: currentImageUri }}
+                      style={styles.previewImg}
+                    />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => setValue('imageUri', '')}
                     style={[
@@ -645,6 +654,12 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             title="Select Purchase Date"
           />
         )}
+
+        <PhotoPreviewModal
+          uri={previewPhotoUri}
+          title={watch('name') || 'Item Photo'}
+          onClose={() => setPreviewPhotoUri(null)}
+        />
       </KeyboardAvoidingView>
     </Modal>
   );

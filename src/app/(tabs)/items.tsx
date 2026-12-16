@@ -36,6 +36,7 @@ import {
 import { CategoryDonutChart } from '../../components/finance/FinanceCharts';
 import { HeroCard } from '../../components/ui/HeroCard';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { PhotoPreviewModal } from '../../components/modals/PhotoPreviewModal';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 
 function getStatusBadgeColors(
@@ -79,6 +80,10 @@ export default function ItemTrackerScreen() {
   const [formVisible, setFormVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<PersonalItem | null>(null);
   const [historyItem, setHistoryItem] = useState<PersonalItem | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{
+    uri: string;
+    title: string;
+  } | null>(null);
 
   const stats = useMemo(() => {
     const totalItems = items.length;
@@ -410,7 +415,9 @@ export default function ItemTrackerScreen() {
           })()
         ) : (
           filteredItems.map((item) => {
-            const badge = getStatusBadgeColors(isDark)[item.status];
+            const badge =
+              getStatusBadgeColors(isDark)[item.status] ??
+              getStatusBadgeColors(isDark).Owned;
             const bs = adToBs(item.purchaseDateISO);
             return (
               <View
@@ -431,10 +438,22 @@ export default function ItemTrackerScreen() {
                   accessibilityLabel={`Edit ${item.name}`}
                 >
                   {item.imageUri ? (
-                    <Image
-                      source={{ uri: item.imageUri }}
-                      style={styles.itemImage}
-                    />
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() =>
+                        setPreviewPhoto({
+                          uri: item.imageUri,
+                          title: item.name,
+                        })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preview photo for ${item.name}`}
+                    >
+                      <Image
+                        source={{ uri: item.imageUri }}
+                        style={styles.itemImage}
+                      />
+                    </TouchableOpacity>
                   ) : (
                     <View
                       style={[
@@ -684,6 +703,12 @@ export default function ItemTrackerScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <PhotoPreviewModal
+        uri={previewPhoto?.uri ?? null}
+        title={previewPhoto?.title}
+        onClose={() => setPreviewPhoto(null)}
+      />
     </SafeAreaView>
   );
 }

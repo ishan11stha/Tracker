@@ -52,6 +52,7 @@ import {
 import { TransactionFormModal } from '../../components/modals/TransactionFormModal';
 import { BudgetEditorModal } from '../../components/modals/BudgetEditorModal';
 import { AccountManagerModal } from '../../components/modals/AccountManagerModal';
+import { PhotoPreviewModal } from '../../components/modals/PhotoPreviewModal';
 import { CategoryIconBadge } from '../../components/finance/CategoryIconBadge';
 import { UndoSnackbar } from '../../components/ui/UndoSnackbar';
 import {
@@ -126,6 +127,10 @@ export default function MoneyManagerScreen() {
     useState<TransactionType>('expense');
   const [modalInitialTransfer, setModalInitialTransfer] = useState(false);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{
+    uri: string;
+    title: string;
+  } | null>(null);
   const [budgetModalVisible, setBudgetModalVisible] = useState(false);
   const [editingBudgetCat, setEditingBudgetCat] = useState<string | undefined>(
     undefined
@@ -1272,6 +1277,39 @@ export default function MoneyManagerScreen() {
                           : ''}
                         {t.imageUri ? ' • Photo' : ''}
                       </Text>
+                      {t.imageUri ? (
+                        <TouchableOpacity
+                          onPress={() =>
+                            setPreviewPhoto({
+                              uri: t.imageUri!,
+                              title: t.title,
+                            })
+                          }
+                          hitSlop={6}
+                          style={{
+                            alignSelf: 'flex-start',
+                            marginTop: 4,
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 7,
+                            backgroundColor: theme.inputBg,
+                            borderWidth: 1,
+                            borderColor: theme.border,
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`View photo for ${t.title}`}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '700',
+                              color: theme.info,
+                            }}
+                          >
+                            View Photo
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
                       {t.description ? (
                         <Text
                           style={[
@@ -1364,6 +1402,12 @@ export default function MoneyManagerScreen() {
           onClose={() => setWalletModalVisible(false)}
         />
       )}
+
+      <PhotoPreviewModal
+        uri={previewPhoto?.uri ?? null}
+        title={previewPhoto?.title}
+        onClose={() => setPreviewPhoto(null)}
+      />
 
       <UndoSnackbar
         visible={Boolean(deletedTxnUndo)}

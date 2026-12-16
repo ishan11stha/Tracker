@@ -57,6 +57,7 @@ import {
 import { persistItemImage } from '../../utils/itemImages';
 import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
+import { PhotoPreviewModal } from './PhotoPreviewModal';
 
 interface TransactionFormModalProps {
   visible: boolean;
@@ -117,6 +118,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   const [toAccountId, setToAccountId] = useState<string>('');
   const [transferError, setTransferError] = useState<string>('');
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [previewPhotoUri, setPreviewPhotoUri] = useState<string | null>(null);
 
   const todayISO = getNowInNPT().isoDate;
 
@@ -905,10 +907,17 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               </Text>
               {currentImageUri ? (
                 <View style={styles.imagePreviewRow}>
-                  <Image
-                    source={{ uri: currentImageUri }}
-                    style={styles.previewImg}
-                  />
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setPreviewPhotoUri(currentImageUri)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Preview transaction photo"
+                  >
+                    <Image
+                      source={{ uri: currentImageUri }}
+                      style={styles.previewImg}
+                    />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => setValue('imageUri', '')}
                     style={[
@@ -1052,6 +1061,12 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
             title="Select Transaction Date"
           />
         )}
+
+        <PhotoPreviewModal
+          uri={previewPhotoUri}
+          title={watch('title') || 'Transaction Photo'}
+          onClose={() => setPreviewPhotoUri(null)}
+        />
       </KeyboardAvoidingView>
     </Modal>
   );
