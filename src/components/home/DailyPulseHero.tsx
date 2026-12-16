@@ -83,23 +83,23 @@ export function DailyPulseHero({
   const surfaceHigh = theme.surfaceContainerHigh;
   const border = theme.border;
   const ringTrack = isDark ? '#2A2E37' : '#DDD8CD';
-  const ringStroke = isDark ? '#4CC38A' : '#1B6B4A';
+  const ringStroke = isDark ? '#63C29B' : '#165E47';
   const nextUpAccent =
     nextUp.kind === 'reminder'
       ? isDark
-        ? '#E87E6B'
-        : '#B8432E'
+        ? '#E48978'
+        : '#9E4234'
       : nextUp.kind === 'habit'
         ? isDark
-          ? '#E5A94E'
-          : '#8E520E'
+          ? '#E0A967'
+          : '#854F1A'
         : nextUp.kind === 'goal'
           ? isDark
-            ? '#4CC38A'
-            : '#1B6B4A'
+            ? '#63C29B'
+            : '#165E47'
           : isDark
-            ? '#5EA8D6'
-            : '#1C5D7A';
+            ? '#74B0D1'
+            : '#24536E';
 
   return (
     <HeroCard isDark={isDark}>

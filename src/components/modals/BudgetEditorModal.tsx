@@ -35,7 +35,7 @@ export function BudgetEditorModal({
   onClose,
 }: BudgetEditorModalProps) {
   const theme = getThemeColors(isDark);
-  const accent = isDark ? '#4CC38A' : '#1B6B4A';
+  const accent = isDark ? '#63C29B' : '#165E47';
   const onAccent = isDark ? '#0E0F12' : '#FFFFFF';
 
   const [category, setCategory] = useState(

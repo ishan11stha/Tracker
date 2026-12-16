@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -53,6 +52,7 @@ import {
 import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 import { TimePickerModal } from './TimePickerModal';
+import { promptAlarmAndBatterySetupIfNeeded } from '../../utils/notifications';
 
 interface ReminderFormModalProps {
   visible: boolean;
@@ -170,23 +170,28 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
 
   const onSubmit = async (values: ReminderFormValues) => {
     try {
-      const saved = editingReminder
-        ? await editReminder(editingReminder.id, values)
-        : await addReminder(values);
+      if (editingReminder) {
+        await editReminder(editingReminder.id, values);
+      } else {
+        await addReminder(values);
+      }
       onClose();
-      if (settings.notificationsEnabled && saved && !saved.notificationId) {
-        Alert.alert(
-          'Reminder saved without an alert',
-          'Android did not accept a future alarm for this reminder. Check notification permission and allow “Alarms & reminders” in system settings, then edit and save it again.'
-        );
+      if (settings.notificationsEnabled) {
+        void promptAlarmAndBatterySetupIfNeeded();
       }
     } catch {
       // handled in store
     }
   };
 
-  const bsDate = adToBs(currentDateISO || npt.isoDate);
-  const selectedWeekdays = parseRecurrenceWeekdays(currentRecurrence);
+  const bsDate = useMemo(
+    () => adToBs(currentDateISO || npt.isoDate),
+    [currentDateISO, npt.isoDate]
+  );
+  const selectedWeekdays = useMemo(
+    () => parseRecurrenceWeekdays(currentRecurrence),
+    [currentRecurrence]
+  );
   const hasRepeatDays = selectedWeekdays.length > 0;
   const isEveryDaySelected = selectedWeekdays.length === REMINDER_WEEKDAYS.length;
 
@@ -260,7 +265,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.title ? '#BD342D' : theme.border,
+                        borderColor: errors.title ? '#A9322C' : theme.border,
                       },
                     ]}
                   />
@@ -360,10 +365,10 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                   const selected = currentPriority === p.label;
                   const priorityColor = isDark
                     ? p.label === 'High'
-                      ? '#EB6F6A'
+                      ? '#E67A73'
                       : p.label === 'Medium'
                         ? '#D8B77E'
-                        : '#5EA8D6'
+                        : '#74B0D1'
                     : p.color;
                   return (
                     <TouchableOpacity
@@ -509,15 +514,27 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                       'recurrence',
                       isEveryDaySelected
                         ? 'none'
-                        : REMINDER_WEEKDAYS.map((d) => d.key).join(','),
-                      { shouldValidate: true }
+                        : REMINDER_WEEKDAYS.map((d) => d.key).join(',')
                     )
                   }
+                  hitSlop={8}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 8,
+                    backgroundColor: isEveryDaySelected
+                      ? palette.accentSoft
+                      : theme.inputBg,
+                    borderWidth: 1,
+                    borderColor: isEveryDaySelected
+                      ? palette.accent
+                      : theme.border,
+                  }}
                 >
                   <Text
                     style={{
                       fontSize: 11.5,
-                      fontWeight: '600',
+                      fontWeight: '700',
                       color: palette.accentText,
                     }}
                   >
@@ -527,8 +544,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
               </View>
               <View style={styles.chipsWrap}>
                 {REMINDER_WEEKDAYS.map((day) => {
-                  const selectedDays = parseRecurrenceWeekdays(currentRecurrence);
-                  const selected = selectedDays.includes(day.key);
+                  const selected = selectedWeekdays.includes(day.key);
                   const handleToggleDay = (key: WeekdayRecurrenceKey) => {
                     const liveDays = parseRecurrenceWeekdays(
                       getValues('recurrence')
@@ -541,8 +557,7 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
                       ).map((d) => d.key);
                     setValue(
                       'recurrence',
-                      nextDays.length > 0 ? nextDays.join(',') : 'none',
-                      { shouldValidate: true }
+                      nextDays.length > 0 ? nextDays.join(',') : 'none'
                     );
                   };
                   return (
@@ -681,22 +696,26 @@ export const ReminderFormModal: React.FC<ReminderFormModalProps> = ({
           </ScrollView>
         </View>
 
-        <NepaliCalendarModal
-          visible={showCalendar}
-          selectedDateISO={currentDateISO || npt.isoDate}
-          onSelectDate={(iso) => setValue('dateISO', iso)}
-          onClose={() => setShowCalendar(false)}
-          accentColor={palette.accent}
-          title="Select Reminder Date"
-        />
+        {showCalendar && (
+          <NepaliCalendarModal
+            visible={showCalendar}
+            selectedDateISO={currentDateISO || npt.isoDate}
+            onSelectDate={(iso) => setValue('dateISO', iso)}
+            onClose={() => setShowCalendar(false)}
+            accentColor={palette.accent}
+            title="Select Reminder Date"
+          />
+        )}
 
-        <TimePickerModal
-          visible={showTimePicker}
-          value24={currentTime}
-          onSelectTime={(t) => setValue('timeString', t)}
-          onClose={() => setShowTimePicker(false)}
-          accentColor={palette.accent}
-        />
+        {showTimePicker && (
+          <TimePickerModal
+            visible={showTimePicker}
+            value24={currentTime}
+            onSelectTime={(t) => setValue('timeString', t)}
+            onClose={() => setShowTimePicker(false)}
+            accentColor={palette.accent}
+          />
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -831,7 +850,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   errorText: {
-    color: '#BD342D',
+    color: '#A9322C',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',

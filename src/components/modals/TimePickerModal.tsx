@@ -41,7 +41,7 @@ export const TimePickerModal: React.FC<TimePickerModalProps> = ({
   const settings = useVaultStore((s) => s.settings);
   const isDark = settings.theme === 'dark';
   const theme = getThemeColors(isDark);
-  const accent = accentColor ?? (isDark ? '#5EA8D6' : '#1C5D7A');
+  const accent = accentColor ?? (isDark ? '#74B0D1' : '#24536E');
   const onAccent = isDark ? '#0E0F12' : '#FFFFFF';
 
   const [initH, initM] = (value24 || '09:00').split(':').map(Number);

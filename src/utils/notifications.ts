@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { Platform, Vibration } from 'react-native';
+import { Alert, Linking, Platform, Vibration } from 'react-native';
 import { ReminderAlertMode, ReminderItem } from '../types';
 import { formatTimeString } from './nepaliDate';
 import {
@@ -135,7 +135,7 @@ export async function requestNotificationPermissions(
           name: 'VAULT Sound Alerts',
           importance: Notifications.AndroidImportance.MAX,
           enableVibrate: false,
-          lightColor: '#E87E6B',
+          lightColor: '#E48978',
           sound: 'default',
           bypassDnd: true,
           lockscreenVisibility:
@@ -147,7 +147,7 @@ export async function requestNotificationPermissions(
           importance: Notifications.AndroidImportance.HIGH,
           enableVibrate: true,
           vibrationPattern: SINGLE_BURST_VIBRATION,
-          lightColor: '#E87E6B',
+          lightColor: '#E48978',
           sound: null,
           bypassDnd: true,
           lockscreenVisibility:
@@ -158,7 +158,7 @@ export async function requestNotificationPermissions(
           importance: Notifications.AndroidImportance.MAX,
           enableVibrate: true,
           vibrationPattern: SINGLE_BURST_VIBRATION,
-          lightColor: '#E87E6B',
+          lightColor: '#E48978',
           sound: 'default',
           bypassDnd: true,
           lockscreenVisibility:
@@ -216,6 +216,67 @@ export async function requestExactAlarmPermission(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Requests Android exact-alarm access and opens the Alarms & reminders settings
+ * screen when the OS requires manual confirmation.
+ */
+export async function openExactAlarmSettings(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  const granted = await requestExactAlarmPermission();
+  if (granted) return;
+  try {
+    await Linking.sendIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM');
+  } catch {
+    await Linking.openSettings();
+  }
+}
+
+/**
+ * Opens Android Battery Optimization settings (falling back to VAULT App Info)
+ * so users can set Battery to Unrestricted for reliable background alarms.
+ */
+export async function openBatteryOptimizationSettings(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
+  } catch {
+    await Linking.openSettings();
+  }
+}
+
+let promptedAlarmSetupThisSession = false;
+
+/**
+ * Prompts once per session when Android has exact-alarm access denied, letting
+ * the user jump straight to Alarms & Reminders or Unrestricted Battery settings.
+ */
+export async function promptAlarmAndBatterySetupIfNeeded(): Promise<void> {
+  if (Platform.OS !== 'android' || promptedAlarmSetupThisSession) return;
+  const exact = await getExactAlarmPermissionStatus();
+  if (exact !== 'denied') return;
+  promptedAlarmSetupThisSession = true;
+
+  Alert.alert(
+    'Allow Reliable Alarms',
+    'To make reminders ring on time, allow Alarms & Reminders and set Battery to Unrestricted for VAULT.',
+    [
+      { text: 'Later', style: 'cancel' },
+      {
+        text: 'Battery Settings',
+        onPress: () => {
+          void openBatteryOptimizationSettings();
+        },
+      },
+      {
+        text: 'Alarms & Reminders',
+        onPress: () => {
+          void openExactAlarmSettings();
+        },
+      },
+    ]
+  );
 }
 
 /**
@@ -318,25 +379,28 @@ export async function scheduleReminderNotification(
       voiceGender
     );
 
-    const scheduledIds: string[] = [];
+    const scheduleTasks: Promise<string | null>[] = [];
     for (let occurrenceIndex = 0; occurrenceIndex < occurrences.length; occurrenceIndex++) {
       const occurrence = occurrences[occurrenceIndex];
       for (let burstIndex = 0; burstIndex < safeCount; burstIndex++) {
         const burstDate = new Date(occurrence.getTime() + burstIndex * 5000);
-        const id = await Notifications.scheduleNotificationAsync({
-          identifier: `vault-rem-${reminder.id}-o${occurrenceIndex}-b${burstIndex}`,
-          content,
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DATE,
-            date: burstDate,
-            channelId,
-            delivery: 'alarmClock',
-          },
-        });
-        if (id) scheduledIds.push(id);
+        scheduleTasks.push(
+          Notifications.scheduleNotificationAsync({
+            identifier: `vault-rem-${reminder.id}-o${occurrenceIndex}-b${burstIndex}`,
+            content,
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.DATE,
+              date: burstDate,
+              channelId,
+              delivery: 'alarmClock',
+            },
+          })
+        );
       }
     }
 
+    const results = await Promise.all(scheduleTasks);
+    const scheduledIds = results.filter((id): id is string => Boolean(id));
     return scheduledIds.join(',');
   } catch {
     // A partial schedule is worse than none: clean it up before reporting

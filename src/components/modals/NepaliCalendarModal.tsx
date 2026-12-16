@@ -406,8 +406,8 @@ export const NepaliCalendarModal: React.FC<NepaliCalendarModalProps> = ({
                       color:
                         calendarMode === 'BS' && wIdx === 6
                           ? isDark
-                            ? '#EB6F6A' // Saturday holiday in Nepal
-                            : '#BD342D'
+                            ? '#E67A73' // Saturday holiday in Nepal
+                            : '#A9322C'
                           : theme.textSecondary,
                     },
                   ]}

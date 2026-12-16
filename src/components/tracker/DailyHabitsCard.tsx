@@ -132,7 +132,7 @@ function DayProgressCircle({
   const cy = size / 2;
   const outerR = 15.5;
   const innerR = isSelected ? 12.2 : 14;
-  const green = isDark ? '#4CC38A' : '#1B6B4A';
+  const green = isDark ? '#63C29B' : '#165E47';
   const onGreen = isDark ? '#082016' : '#FFFFFF';
   const emptyFill = isDark ? '#232832' : '#ECEEF1';
   const dividerColor = isDark ? '#16181D' : '#FFFFFF';
@@ -280,7 +280,7 @@ export const DailyHabitsCard: React.FC<DailyHabitsCardProps> = ({
   onAddHabit,
 }) => {
   const theme = getThemeColors(isDark);
-  const green = isDark ? '#4CC38A' : '#1B6B4A';
+  const green = isDark ? '#63C29B' : '#165E47';
   const onGreen = isDark ? '#082016' : '#FFFFFF';
   const flameLit = isDark ? '#FB923C' : '#EA580C';
 

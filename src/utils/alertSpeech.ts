@@ -72,7 +72,8 @@ function normalizeVoiceBaseKey(identifier: string): string {
   return identifier
     .toLowerCase()
     .replace(/#.*$/, '')
-    .replace(/-(local|network)$/i, '')
+    .replace(/[_-](local|network|phone|multi|embedded)$/i, '')
+    .replace(/[_-]v?\d+$/i, '')
     .trim();
 }
 
@@ -138,14 +139,38 @@ function getRankedCandidateVoices(text: string): SpeechVoice[] {
   );
   const effectivePool = nonLegacy.length > 0 ? nonLegacy : concreteBase;
 
-  // Deduplicate `#variant` / `-local` aliases that share the same voice engine key.
+  // Deduplicate `#variant`, `-local`, `-phone`, matching `name`, and
+  // identical short voice codes so Switch never cycles through clone voices.
   const sorted = [...effectivePool].sort((a, b) => voiceRank(a) - voiceRank(b));
   const seenKeys = new Set<string>();
+  const seenNames = new Set<string>();
+  const seenRegionCodes = new Set<string>();
+  const regionCounts = new Map<number, number>();
   const deduped: SpeechVoice[] = [];
   for (const voice of sorted) {
-    const key = normalizeVoiceBaseKey(voice.identifier || '');
+    const id = voice.identifier || '';
+    const key = normalizeVoiceBaseKey(id);
     if (!key || seenKeys.has(key)) continue;
+
+    const normalizedName = (voice.name || '').trim().toLowerCase();
+    if (normalizedName && normalizedName !== id.toLowerCase() && seenNames.has(normalizedName)) {
+      continue;
+    }
+
+    const bucket = languageRank(voice);
+    const shortCode = extractShortVoiceCode(id);
+    const regionCodeKey = `${bucket}:${shortCode || key}`;
+    if (seenRegionCodes.has(regionCodeKey)) continue;
+
+    // Cap to at most 2 distinct voices per accent region so users don't step
+    // through near-identical same-region engine clones.
+    const countForRegion = regionCounts.get(bucket) || 0;
+    if (countForRegion >= 2) continue;
+
     seenKeys.add(key);
+    if (normalizedName) seenNames.add(normalizedName);
+    seenRegionCodes.add(regionCodeKey);
+    regionCounts.set(bucket, countForRegion + 1);
     deduped.push(voice);
   }
 

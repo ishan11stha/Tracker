@@ -43,7 +43,7 @@ export function AccountManagerModal({
   const removeAccount = useVaultStore((s) => s.removeAccount);
 
   const theme = getThemeColors(isDark);
-  const accent = isDark ? '#4CC38A' : '#1B6B4A';
+  const accent = isDark ? '#63C29B' : '#165E47';
   const onAccent = isDark ? '#0E0F12' : '#FFFFFF';
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -88,7 +88,7 @@ export function AccountManagerModal({
         scope,
         initialBalance,
         paymentMethod: method,
-        color: scope === 'Personal' ? '#1C5D7A' : '#8E520E',
+        color: scope === 'Personal' ? '#24536E' : '#854F1A',
       });
     }
     resetForm();
@@ -196,8 +196,8 @@ export function AccountManagerModal({
                             color:
                               acc.scope === 'Family'
                                 ? isDark
-                                  ? '#E5A94E'
-                                  : '#8E520E'
+                                  ? '#E0A967'
+                                  : '#854F1A'
                                 : isDark
                                   ? '#C3D2DF'
                                   : '#40597A',

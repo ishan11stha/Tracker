@@ -246,7 +246,7 @@ export function GlobalSearchModal({
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}
                     >
-                      <Package size={16} color={isDark ? '#5EA8D6' : '#1C5D7A'} />
+                      <Package size={16} color={isDark ? '#74B0D1' : '#24536E'} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.rowTitle, { color: theme.textPrimary }]}
@@ -277,7 +277,7 @@ export function GlobalSearchModal({
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}
                     >
-                      <Activity size={16} color={isDark ? '#E5A94E' : '#8E520E'} />
+                      <Activity size={16} color={isDark ? '#E0A967' : '#854F1A'} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.rowTitle, { color: theme.textPrimary }]}
@@ -308,7 +308,7 @@ export function GlobalSearchModal({
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}
                     >
-                      <Bell size={16} color={isDark ? '#E87E6B' : '#B8432E'} />
+                      <Bell size={16} color={isDark ? '#E48978' : '#9E4234'} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.rowTitle, { color: theme.textPrimary }]}

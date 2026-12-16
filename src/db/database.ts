@@ -31,7 +31,7 @@ function getDefaultAccountsList(): Account[] {
       scope: 'Personal',
       initialBalance: 0,
       paymentMethod: 'Cash',
-      color: '#1B6B4A',
+      color: '#165E47',
       createdAt: nowStamp,
       updatedAt: nowStamp,
     },
@@ -41,7 +41,7 @@ function getDefaultAccountsList(): Account[] {
       scope: 'Family',
       initialBalance: 0,
       paymentMethod: 'Bank Transfer',
-      color: '#8E520E',
+      color: '#854F1A',
       createdAt: nowStamp,
       updatedAt: nowStamp,
     },
@@ -105,6 +105,8 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       category TEXT NOT NULL,
       dateISO TEXT NOT NULL,
       paymentMethod TEXT NOT NULL,
+      recurrence TEXT DEFAULT 'none',
+      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
@@ -116,6 +118,8 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS items (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL,
+      recurrence TEXT DEFAULT 'none',
+      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       category TEXT NOT NULL,
       purchasePrice REAL NOT NULL DEFAULT 0,
@@ -144,6 +148,8 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS activities (
       id TEXT PRIMARY KEY NOT NULL,
       title TEXT NOT NULL,
+      recurrence TEXT DEFAULT 'none',
+      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       category TEXT NOT NULL,
       dateISO TEXT NOT NULL,
@@ -162,6 +168,8 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS reminders (
       id TEXT PRIMARY KEY NOT NULL,
       title TEXT NOT NULL,
+      recurrence TEXT DEFAULT 'none',
+      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       dateISO TEXT NOT NULL,
       timeString TEXT NOT NULL,
@@ -199,7 +207,7 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       savedAmount REAL NOT NULL DEFAULT 0,
       targetDateISO TEXT DEFAULT '',
       icon TEXT NOT NULL DEFAULT 'target',
-      color TEXT NOT NULL DEFAULT '#1B6B4A',
+      color TEXT NOT NULL DEFAULT '#165E47',
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
@@ -223,6 +231,11 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   }
   try {
     await db.execAsync(`ALTER TABLE transactions ADD COLUMN recurrence TEXT DEFAULT 'none';`);
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.execAsync(`ALTER TABLE transactions ADD COLUMN imageUri TEXT DEFAULT '';`);
   } catch {
     // Column already exists
   }
@@ -368,6 +381,7 @@ export async function dbGetAllTransactions(): Promise<Transaction[]> {
     accountId: row.accountId || undefined,
     toAccountId: row.toAccountId || undefined,
     recurrence: row.recurrence || 'none',
+    imageUri: row.imageUri || '',
     description: row.description || '',
   }));
 }
@@ -376,8 +390,8 @@ export async function dbInsertTransaction(txn: Transaction): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, toAccountId, accountScope, recurrence, description, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, toAccountId, accountScope, recurrence, imageUri, description, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         txn.id,
         txn.type,
@@ -390,6 +404,7 @@ export async function dbInsertTransaction(txn: Transaction): Promise<void> {
         txn.toAccountId || null,
         txn.accountScope || 'Personal',
         txn.recurrence || 'none',
+        txn.imageUri || '',
         txn.description,
         txn.createdAt,
         txn.updatedAt,
@@ -403,7 +418,7 @@ export async function dbUpdateTransaction(txn: Transaction): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `UPDATE transactions
-       SET type = ?, title = ?, amount = ?, category = ?, dateISO = ?, paymentMethod = ?, accountId = ?, toAccountId = ?, accountScope = ?, recurrence = ?, description = ?, updatedAt = ?
+       SET type = ?, title = ?, amount = ?, category = ?, dateISO = ?, paymentMethod = ?, accountId = ?, toAccountId = ?, accountScope = ?, recurrence = ?, imageUri = ?, description = ?, updatedAt = ?
        WHERE id = ?`,
       [
         txn.type,
@@ -416,6 +431,7 @@ export async function dbUpdateTransaction(txn: Transaction): Promise<void> {
         txn.toAccountId || null,
         txn.accountScope || 'Personal',
         txn.recurrence || 'none',
+        txn.imageUri || '',
         txn.description,
         txn.updatedAt,
         txn.id,
@@ -450,7 +466,7 @@ export async function dbInsertAccount(account: Account): Promise<void> {
       account.scope,
       account.initialBalance,
       account.paymentMethod,
-      account.color || '#1C5D7A',
+      account.color || '#24536E',
       account.createdAt,
       account.updatedAt,
     ]
@@ -468,7 +484,7 @@ export async function dbUpdateAccount(account: Account): Promise<void> {
       account.scope,
       account.initialBalance,
       account.paymentMethod,
-      account.color || '#1C5D7A',
+      account.color || '#24536E',
       account.updatedAt,
       account.id,
     ]
@@ -885,6 +901,11 @@ export async function dbDeleteSavingsGoal(id: string): Promise<void> {
 
 // Full Backup & Restore
 /** Item photo bytes stored inline so a backup remains portable across reinstalls. */
+export interface BackupTransaction extends Transaction {
+  imageBase64?: string;
+  imageExtension?: string;
+}
+
 export interface BackupItem extends PersonalItem {
   imageBase64?: string;
   imageExtension?: string;
@@ -894,7 +915,7 @@ export interface VaultBackupPayload {
   version: number;
   exportedAt: string;
   settings: AppSettings;
-  transactions: Transaction[];
+  transactions: BackupTransaction[];
   items: BackupItem[];
   itemHistory: ItemHistoryLog[];
   activities: ActivityRecord[];
@@ -947,8 +968,8 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
 
     for (const t of payload.transactions || []) {
       await db.runAsync(
-        `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, toAccountId, accountScope, recurrence, description, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO transactions (id, type, title, amount, category, dateISO, paymentMethod, accountId, toAccountId, accountScope, recurrence, imageUri, description, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           t.id,
           t.type,
@@ -961,6 +982,7 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           t.toAccountId || null,
           t.accountScope || 'Personal',
           t.recurrence || 'none',
+          t.imageUri || '',
           t.description || '',
           t.createdAt,
           t.updatedAt,
@@ -1065,7 +1087,7 @@ export async function dbRestoreBackup(payload: VaultBackupPayload): Promise<void
           g.savedAmount,
           g.targetDateISO || '',
           g.icon || 'target',
-          g.color || '#1B6B4A',
+          g.color || '#165E47',
           g.createdAt,
           g.updatedAt,
         ]

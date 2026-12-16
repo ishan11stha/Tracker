@@ -1190,7 +1190,7 @@ export default function MoneyManagerScreen() {
                       >
                         <ArrowLeftRight
                           size={17}
-                          color={isDark ? '#5EA8D6' : '#1C5D7A'}
+                          color={theme.info}
                         />
                       </View>
                     ) : (
@@ -1270,6 +1270,7 @@ export default function MoneyManagerScreen() {
                         {t.recurrence && t.recurrence !== 'none'
                           ? ` • Repeats ${t.recurrence}`
                           : ''}
+                        {t.imageUri ? ' • Photo' : ''}
                       </Text>
                       {t.description ? (
                         <Text
@@ -1290,9 +1291,7 @@ export default function MoneyManagerScreen() {
                           styles.txnAmount,
                           {
                             color: isTransfer
-                              ? isDark
-                                ? '#5EA8D6'
-                                : '#1C5D7A'
+                              ? theme.info
                               : isIncome
                                 ? theme.income
                                 : theme.expense,

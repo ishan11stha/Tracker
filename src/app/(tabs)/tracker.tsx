@@ -235,7 +235,7 @@ export default function ActivityTrackerScreen() {
             accessibilityRole="button"
             accessibilityLabel="Select date"
           >
-            <Calendar size={16} color={isDark ? '#E5A94E' : '#8E520E'} />
+            <Calendar size={16} color={theme.warning} />
             <View style={{ flex: 1 }}>
               <Text
                 style={[
@@ -284,12 +284,15 @@ export default function ActivityTrackerScreen() {
                   { color: theme.textMuted },
                 ]}
               >
-                {summary.completed} of {summary.total} completed
+                {summary.completed} of {summary.total} done
+                {summary.total > 0 && summary.completed < summary.total && summary.completed > 0
+                  ? ' • Back on track'
+                  : ''}
               </Text>
               <Text
                 style={[
                   styles.progressPct,
-                  { color: isDark ? '#E5A94E' : '#8E520E' },
+                  { color: theme.warning, fontVariant: ['tabular-nums'] },
                 ]}
               >
                 {summary.rate}%

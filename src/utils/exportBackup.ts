@@ -172,9 +172,48 @@ export interface BackupImageStats {
   skipped: number;
 }
 
+async function encodeRecordsWithImages<
+  T extends { imageUri?: string; imageBase64?: string; imageExtension?: string }
+>(
+  records: T[],
+  maxTotalBase64Chars: number,
+  initialUsedChars: number
+): Promise<{
+  records: T[];
+  included: number;
+  skipped: number;
+  usedChars: number;
+}> {
+  let included = 0;
+  let skipped = 0;
+  let usedChars = initialUsedChars;
+  const output: T[] = [];
+
+  for (const rec of records) {
+    const encoded = rec.imageUri
+      ? await encodeItemImageForBackup(rec.imageUri)
+      : null;
+    if (!encoded) {
+      if (rec.imageUri) skipped += 1;
+      output.push({ ...rec, imageBase64: undefined, imageExtension: undefined });
+      continue;
+    }
+    if (usedChars + encoded.imageBase64.length > maxTotalBase64Chars) {
+      skipped += 1;
+      output.push({ ...rec, imageBase64: undefined, imageExtension: undefined });
+      continue;
+    }
+    usedChars += encoded.imageBase64.length;
+    included += 1;
+    output.push({ ...rec, ...encoded });
+  }
+
+  return { records: output, included, skipped, usedChars };
+}
+
 /**
- * Embeds locally persisted item photos as base64 so a JSON backup survives a
- * reinstall or a different device. A total budget keeps the resulting file
+ * Embeds locally persisted item and transaction photos as base64 so a JSON backup
+ * survives a reinstall or a different device. A total budget keeps the resulting file
  * small enough for the mobile restore reader; oversized photos are skipped and
  * counted so Settings can tell the user instead of silently losing them.
  */
@@ -182,31 +221,28 @@ export async function attachItemImagesToBackup(
   payload: VaultBackupPayload,
   maxTotalBase64Chars = 12 * 1024 * 1024
 ): Promise<{ payload: VaultBackupPayload; stats: BackupImageStats }> {
-  let included = 0;
-  let skipped = 0;
-  let usedChars = 0;
-  const items = [];
+  const itemPass = await encodeRecordsWithImages(
+    payload.items,
+    maxTotalBase64Chars,
+    0
+  );
+  const txnPass = await encodeRecordsWithImages(
+    payload.transactions,
+    maxTotalBase64Chars,
+    itemPass.usedChars
+  );
 
-  for (const item of payload.items) {
-    const encoded = item.imageUri
-      ? await encodeItemImageForBackup(item.imageUri)
-      : null;
-    if (!encoded) {
-      if (item.imageUri) skipped += 1;
-      items.push({ ...item, imageBase64: undefined, imageExtension: undefined });
-      continue;
-    }
-    if (usedChars + encoded.imageBase64.length > maxTotalBase64Chars) {
-      skipped += 1;
-      items.push({ ...item, imageBase64: undefined, imageExtension: undefined });
-      continue;
-    }
-    usedChars += encoded.imageBase64.length;
-    included += 1;
-    items.push({ ...item, ...encoded });
-  }
-
-  return { payload: { ...payload, items }, stats: { included, skipped } };
+  return {
+    payload: {
+      ...payload,
+      items: itemPass.records,
+      transactions: txnPass.records,
+    },
+    stats: {
+      included: itemPass.included + txnPass.included,
+      skipped: itemPass.skipped + txnPass.skipped,
+    },
+  };
 }
 
 export async function exportVaultBackupJSON(

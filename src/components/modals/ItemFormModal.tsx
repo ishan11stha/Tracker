@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -18,6 +18,8 @@ import {
   Calendar,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Image as ImageIcon,
   Trash2,
   X,
@@ -90,6 +92,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const [priceInput, setPriceInput] = useState('');
   const [qtyInput, setQtyInput] = useState('1');
   const [historyNote, setHistoryNote] = useState('');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   const todayISO = getNowInNPT().isoDate;
 
@@ -137,6 +140,9 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         setPriceInput(String(editingItem.purchasePrice));
         setQtyInput(String(editingItem.quantity));
         setHistoryNote('');
+        setShowMoreOptions(
+          Boolean(editingItem.imageUri || editingItem.description?.trim())
+        );
       } else {
         reset({
           name: '',
@@ -152,6 +158,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         setPriceInput('');
         setQtyInput('1');
         setHistoryNote('');
+        setShowMoreOptions(false);
       }
     }
   }, [visible, editingItem, reset]);
@@ -200,7 +207,10 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
     }
   };
 
-  const bsDate = adToBs(currentDateISO || todayISO);
+  const bsDate = useMemo(
+    () => adToBs(currentDateISO || todayISO),
+    [currentDateISO, todayISO]
+  );
 
   return (
     <Modal
@@ -289,7 +299,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.name ? '#BD342D' : theme.border,
+                        borderColor: errors.name ? '#A9322C' : theme.border,
                       },
                     ]}
                   />
@@ -321,7 +331,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                           backgroundColor: theme.inputBg,
                           color: theme.textPrimary,
                           borderColor: errors.location
-                            ? '#BD342D'
+                            ? '#A9322C'
                             : theme.border,
                         },
                       ]}
@@ -354,7 +364,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                     {
                       backgroundColor: theme.inputBg,
                       color: theme.textPrimary,
-                      borderColor: errors.quantity ? '#BD342D' : theme.border,
+                      borderColor: errors.quantity ? '#A9322C' : theme.border,
                     },
                   ]}
                 />
@@ -443,6 +453,42 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               error={errors.category?.message}
             />
 
+            {/* Collapsible More Options (Photo & Notes) */}
+            <TouchableOpacity
+              onPress={() => setShowMoreOptions((v) => !v)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                marginBottom: showMoreOptions ? 12 : 4,
+                borderRadius: 12,
+                borderWidth: 1,
+                backgroundColor: theme.inputBg,
+                borderColor: theme.border,
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showMoreOptions }}
+            >
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                  color: theme.textSecondary,
+                }}
+              >
+                More options (Photo, Notes)
+              </Text>
+              {showMoreOptions ? (
+                <ChevronUp size={16} color={theme.textSecondary} />
+              ) : (
+                <ChevronDown size={16} color={theme.textSecondary} />
+              )}
+            </TouchableOpacity>
+
+            {showMoreOptions && (
+              <>
             {/* Item Photo / Image */}
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
@@ -461,7 +507,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                       { backgroundColor: theme.expenseBg },
                     ]}
                   >
-                    <Trash2 size={16} color={isDark ? '#EB6F6A' : '#BD342D'} />
+                    <Trash2 size={16} color={theme.expense} />
                     <Text style={[styles.removeImgText, { color: theme.expense }]}>Remove Photo</Text>
                   </TouchableOpacity>
                 </View>
@@ -540,6 +586,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                 )}
               />
             </View>
+              </>
+            )}
 
             {/* History Log Note */}
             {editingItem && (
@@ -585,16 +633,18 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
           </ScrollView>
         </View>
 
-        <NepaliCalendarModal
-          visible={showCalendar}
-          selectedDateISO={currentDateISO || todayISO}
-          onSelectDate={(iso) =>
-            setValue('purchaseDateISO', iso, { shouldValidate: true })
-          }
-          onClose={() => setShowCalendar(false)}
-          accentColor={palette.accent}
-          title="Select Purchase Date"
-        />
+        {showCalendar && (
+          <NepaliCalendarModal
+            visible={showCalendar}
+            selectedDateISO={currentDateISO || todayISO}
+            onSelectDate={(iso) =>
+              setValue('purchaseDateISO', iso, { shouldValidate: true })
+            }
+            onClose={() => setShowCalendar(false)}
+            accentColor={palette.accent}
+            title="Select Purchase Date"
+          />
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -692,21 +742,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
   photoBtnsRow: {
     flexDirection: 'row',
     gap: 10,
@@ -744,12 +779,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   removeImgText: {
-    color: '#BD342D',
+    color: '#A9322C',
     fontSize: 12,
     fontWeight: '700',
   },
   errorText: {
-    color: '#BD342D',
+    color: '#A9322C',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',

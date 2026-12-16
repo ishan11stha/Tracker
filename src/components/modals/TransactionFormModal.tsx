@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -12,15 +13,19 @@ import {
 } from 'react-native';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
   Calendar,
+  Camera,
   Check,
   ChevronDown,
   ChevronUp,
+  Image as ImageIcon,
   Repeat,
+  Trash2,
   X,
 } from 'lucide-react-native';
 import {
@@ -45,7 +50,11 @@ import {
   formatBSDateNepali,
   getNowInNPT,
 } from '../../utils/nepaliDate';
-import { sanitizeDecimalInput } from '../../utils/numberInput';
+import {
+  evaluateAmountExpression,
+  sanitizeAmountExpressionInput,
+} from '../../utils/numberInput';
+import { persistItemImage } from '../../utils/itemImages';
 import { CategorySelector } from '../ui/CategorySelector';
 import { NepaliCalendarModal } from './NepaliCalendarModal';
 
@@ -68,6 +77,7 @@ interface TransactionFormValues {
   toAccountId?: string;
   accountScope?: AccountScope;
   recurrence?: TransactionRecurrence;
+  imageUri?: string;
   description: string;
 }
 
@@ -131,6 +141,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       paymentMethod: 'Cash',
       accountScope: 'Personal',
       recurrence: 'none',
+      imageUri: '',
       description: '',
     },
   });
@@ -141,6 +152,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   const currentPayment = watch('paymentMethod');
   const currentScope = watch('accountScope') || 'Personal';
   const currentRecurrence = watch('recurrence') || 'none';
+  const currentImageUri = watch('imageUri') || '';
 
   useEffect(() => {
     if (visible) {
@@ -163,6 +175,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
           toAccountId: editingTransaction.toAccountId || undefined,
           accountScope: editingTransaction.accountScope || 'Personal',
           recurrence: editingTransaction.recurrence || 'none',
+          imageUri: editingTransaction.imageUri || '',
           description: editingTransaction.description || '',
         });
         setAmountInput(String(editingTransaction.amount));
@@ -170,6 +183,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
           Boolean(
             (editingTransaction.recurrence &&
               editingTransaction.recurrence !== 'none') ||
+              editingTransaction.imageUri ||
               editingTransaction.description?.trim()
           )
         );
@@ -194,6 +208,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
           toAccountId: undefined,
           accountScope: 'Personal',
           recurrence: 'none',
+          imageUri: '',
           description: '',
         });
         setAmountInput('');
@@ -277,7 +292,41 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
     }
   };
 
-  const bsDate = adToBs(currentDateISO || todayISO);
+  const handlePickImage = async (useCamera: boolean) => {
+    try {
+      if (useCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) return;
+        const res = await ImagePicker.launchCameraAsync({
+          quality: 0.7,
+          allowsEditing: true,
+        });
+        if (!res.canceled && res.assets?.[0]?.uri) {
+          const persistedUri = await persistItemImage(res.assets[0].uri);
+          setValue('imageUri', persistedUri);
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) return;
+        const res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.7,
+          allowsEditing: true,
+        });
+        if (!res.canceled && res.assets?.[0]?.uri) {
+          const persistedUri = await persistItemImage(res.assets[0].uri);
+          setValue('imageUri', persistedUri);
+        }
+      }
+    } catch {
+      // Permission denial or picker cancellation: leave the current image.
+    }
+  };
+
+  const bsDate = useMemo(
+    () => adToBs(currentDateISO || todayISO),
+    [currentDateISO, todayISO]
+  );
 
   return (
     <Modal
@@ -350,7 +399,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   styles.typeBtn,
                   !isTransferMode &&
                     currentType === 'income' && {
-                      backgroundColor: '#1B6B4A',
+                      backgroundColor: '#165E47',
                     },
                 ]}
                 onPress={() => handleTypeSwitch('income')}
@@ -361,8 +410,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                     !isTransferMode && currentType === 'income'
                       ? '#FFFFFF'
                       : isDark
-                        ? '#4CC38A'
-                        : '#1B6B4A'
+                        ? '#63C29B'
+                        : '#165E47'
                   }
                 />
                 <Text
@@ -385,7 +434,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   styles.typeBtn,
                   !isTransferMode &&
                     currentType === 'expense' && {
-                      backgroundColor: '#BD342D',
+                      backgroundColor: '#A9322C',
                     },
                 ]}
                 onPress={() => handleTypeSwitch('expense')}
@@ -396,8 +445,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                     !isTransferMode && currentType === 'expense'
                       ? '#FFFFFF'
                       : isDark
-                        ? '#EB6F6A'
-                        : '#BD342D'
+                        ? '#E67A73'
+                        : '#A9322C'
                   }
                 />
                 <Text
@@ -420,7 +469,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   style={[
                     styles.typeBtn,
                     isTransferMode && {
-                      backgroundColor: '#1C5D7A',
+                      backgroundColor: '#24536E',
                     },
                   ]}
                   onPress={() => handleTypeSwitch('transfer')}
@@ -431,8 +480,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                       isTransferMode
                         ? '#FFFFFF'
                         : isDark
-                          ? '#5EA8D6'
-                          : '#1C5D7A'
+                          ? '#74B0D1'
+                          : '#24536E'
                     }
                   />
                   <Text
@@ -461,7 +510,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   styles.amountInputWrap,
                   {
                     backgroundColor: theme.inputBg,
-                    borderColor: errors.amount ? '#BD342D' : theme.border,
+                    borderColor: errors.amount ? '#A9322C' : theme.border,
                   },
                 ]}
               >
@@ -472,11 +521,11 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                       color:
                         currentType === 'income'
                           ? isDark
-                            ? '#4CC38A'
-                            : '#1B6B4A'
+                            ? '#63C29B'
+                            : '#165E47'
                           : isDark
-                            ? '#EB6F6A'
-                            : '#BD342D',
+                            ? '#E67A73'
+                            : '#A9322C',
                     },
                   ]}
                 >
@@ -485,17 +534,37 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                 <TextInput
                   value={amountInput}
                   onChangeText={(txt) => {
-                    const { text, value } = sanitizeDecimalInput(txt);
+                    const { text, value } = sanitizeAmountExpressionInput(txt);
                     setAmountInput(text);
                     setValue('amount', value, {
                       shouldValidate: true,
                     });
                   }}
-                  placeholder="0.00"
+                  onBlur={() => {
+                    const resolved = evaluateAmountExpression(amountInput);
+                    if (resolved !== null && /[+*/-]/.test(amountInput)) {
+                      setAmountInput(String(resolved));
+                      setValue('amount', resolved, { shouldValidate: true });
+                    }
+                  }}
+                  placeholder="0.00 or 150+45"
                   placeholderTextColor={theme.textMuted}
-                  keyboardType="numeric"
+                  keyboardType="default"
                   style={[styles.amountInput, { color: theme.textPrimary }]}
                 />
+                {/[+*/-]/.test(amountInput) &&
+                  evaluateAmountExpression(amountInput) !== null && (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: theme.textMuted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      = {evaluateAmountExpression(amountInput)}
+                    </Text>
+                  )}
               </View>
               {errors.amount && (
                 <Text style={[styles.errorText, { color: theme.expense }]}>{errors.amount.message}</Text>
@@ -525,7 +594,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.title ? '#BD342D' : theme.border,
+                        borderColor: errors.title ? '#A9322C' : theme.border,
                       },
                     ]}
                   />
@@ -594,8 +663,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                           style={[
                             styles.chip,
                             {
-                              backgroundColor: selected ? '#1C5D7A' : theme.inputBg,
-                              borderColor: selected ? '#1C5D7A' : theme.border,
+                              backgroundColor: selected ? '#24536E' : theme.inputBg,
+                              borderColor: selected ? '#24536E' : theme.border,
                             },
                           ]}
                         >
@@ -632,8 +701,8 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                           style={[
                             styles.chip,
                             {
-                              backgroundColor: selected ? '#1B6B4A' : theme.inputBg,
-                              borderColor: selected ? '#1B6B4A' : theme.border,
+                              backgroundColor: selected ? '#165E47' : theme.inputBg,
+                              borderColor: selected ? '#165E47' : theme.border,
                               opacity: disabled ? 0.4 : 1,
                             },
                           ]}
@@ -651,7 +720,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                     })}
                   </View>
                   {transferError ? (
-                    <Text style={{ color: '#BD342D', fontSize: 12, marginTop: 6 }}>
+                    <Text style={{ color: '#A9322C', fontSize: 12, marginTop: 6 }}>
                       {transferError}
                     </Text>
                   ) : null}
@@ -687,7 +756,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               <View style={styles.chipsWrap}>
                 {(['Personal', 'Family'] as const).map((sc) => {
                   const selected = currentScope === sc;
-                  const activeCol = sc === 'Personal' ? '#1C5D7A' : '#8E520E';
+                  const activeCol = sc === 'Personal' ? '#24536E' : '#854F1A';
                   return (
                     <TouchableOpacity
                       key={sc}
@@ -769,7 +838,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   color: theme.textSecondary,
                 }}
               >
-                More options (Repeat, Notes)
+                More options (Photo, Repeat, Notes)
               </Text>
               {showMoreOptions ? (
                 <ChevronUp size={16} color={theme.textSecondary} />
@@ -827,6 +896,77 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
                   );
                 })}
               </View>
+            </View>
+
+            {/* Optional Receipt / Transaction Photo */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: theme.textSecondary }]}>
+                Receipt / Photo (Optional)
+              </Text>
+              {currentImageUri ? (
+                <View style={styles.imagePreviewRow}>
+                  <Image
+                    source={{ uri: currentImageUri }}
+                    style={styles.previewImg}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setValue('imageUri', '')}
+                    style={[
+                      styles.removeImgBtn,
+                      { backgroundColor: theme.expenseBg },
+                    ]}
+                  >
+                    <Trash2 size={16} color={theme.expense} />
+                    <Text style={[styles.removeImgText, { color: theme.expense }]}>
+                      Remove Photo
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.photoBtnsRow}>
+                  <TouchableOpacity
+                    onPress={() => handlePickImage(false)}
+                    style={[
+                      styles.photoActionBtn,
+                      {
+                        backgroundColor: theme.inputBg,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <ImageIcon size={16} color={palette.accent} />
+                    <Text
+                      style={[
+                        styles.photoActionText,
+                        { color: theme.textPrimary },
+                      ]}
+                    >
+                      Choose Photo
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => handlePickImage(true)}
+                    style={[
+                      styles.photoActionBtn,
+                      {
+                        backgroundColor: theme.inputBg,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <Camera size={16} color={palette.accent} />
+                    <Text
+                      style={[
+                        styles.photoActionText,
+                        { color: theme.textPrimary },
+                      ]}
+                    >
+                      Take Photo
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
             {/* Notes / Description */}
@@ -892,24 +1032,26 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
           </ScrollView>
         </View>
 
-        <NepaliCalendarModal
-          visible={showCalendar}
-          selectedDateISO={currentDateISO || todayISO}
-          onSelectDate={(iso) =>
-            setValue('dateISO', iso, { shouldValidate: true })
-          }
-          onClose={() => setShowCalendar(false)}
-          accentColor={
-            currentType === 'income'
-              ? isDark
-                ? '#4CC38A'
-                : '#1B6B4A'
-              : isDark
-                ? '#EB6F6A'
-                : '#BD342D'
-          }
-          title="Select Transaction Date"
-        />
+        {showCalendar && (
+          <NepaliCalendarModal
+            visible={showCalendar}
+            selectedDateISO={currentDateISO || todayISO}
+            onSelectDate={(iso) =>
+              setValue('dateISO', iso, { shouldValidate: true })
+            }
+            onClose={() => setShowCalendar(false)}
+            accentColor={
+              currentType === 'income'
+                ? isDark
+                  ? '#63C29B'
+                  : '#165E47'
+                : isDark
+                  ? '#E67A73'
+                  : '#A9322C'
+            }
+            title="Select Transaction Date"
+          />
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1057,7 +1199,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   errorText: {
-    color: '#BD342D',
+    color: '#A9322C',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',
@@ -1075,5 +1217,45 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '600',
+  },
+  photoBtnsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  photoActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  photoActionText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  imagePreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  previewImg: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+  },
+  removeImgBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  removeImgText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
 });

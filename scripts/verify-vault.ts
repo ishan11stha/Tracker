@@ -13,6 +13,7 @@ import {
   getFinanceHealthMeta,
 } from '../src/utils/currency.ts';
 import {
+  evaluateAmountExpression,
   sanitizeDecimalInput,
   sanitizeIntegerInput,
 } from '../src/utils/numberInput.ts';
@@ -241,6 +242,10 @@ const int1 = sanitizeIntegerInput('00', 1);
 assert(int1.value === 1, `Expected fallback 1 for zero quantity, got ${int1.value}`);
 const int2 = sanitizeIntegerInput('15px', 1);
 assert(int2.text === '15' && int2.value === 15, `Expected 15, got ${int2.value}`);
+assert(evaluateAmountExpression('150+45') === 195, 'Inline addition failed');
+assert(evaluateAmountExpression('1200*2+50') === 2450, 'Inline multiplication precedence failed');
+assert(evaluateAmountExpression('500/4') === 125, 'Inline division failed');
+assert(evaluateAmountExpression('100/0') === null, 'Divide by zero must return null');
 console.log('7. Numeric & Decimal Input Sanitizers: PASSED');
 
 // 8. Verify CurrencyDisplayer Split Parts, Private Mode Masking & FinanceHealthMeta

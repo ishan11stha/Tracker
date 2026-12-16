@@ -695,8 +695,12 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: now,
       };
       await dbInsertTransaction(newTxn);
-      const transactions = await dbGetAllTransactions();
-      set({ transactions, isSubmitting: false });
+      set((state) => ({
+        transactions: [newTxn, ...state.transactions].sort(
+          (a, b) => b.dateISO.localeCompare(a.dateISO) || b.createdAt.localeCompare(a.createdAt)
+        ),
+        isSubmitting: false,
+      }));
       return newTxn;
     } catch (err) {
       set({
@@ -741,8 +745,14 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: new Date().toISOString(),
       };
       await dbUpdateTransaction(updated);
-      const transactions = await dbGetAllTransactions();
-      set({ transactions, isSubmitting: false });
+      set((state) => ({
+        transactions: state.transactions
+          .map((t) => (t.id === id ? updated : t))
+          .sort(
+            (a, b) => b.dateISO.localeCompare(a.dateISO) || b.createdAt.localeCompare(a.createdAt)
+          ),
+        isSubmitting: false,
+      }));
     } catch (err) {
       set({
         isSubmitting: false,
@@ -783,11 +793,12 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: now,
       };
       await dbInsertItem(newItem, note);
-      const [items, itemHistory] = await Promise.all([
-        dbGetAllItems(),
-        dbGetItemHistory(),
-      ]);
-      set({ items, itemHistory, isSubmitting: false });
+      const itemHistory = await dbGetItemHistory();
+      set((state) => ({
+        items: [newItem, ...state.items],
+        itemHistory,
+        isSubmitting: false,
+      }));
       return newItem;
     } catch (err) {
       set({
@@ -817,11 +828,12 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       if (existing.imageUri && existing.imageUri !== updated.imageUri) {
         deletePersistedItemImage(existing.imageUri);
       }
-      const [items, itemHistory] = await Promise.all([
-        dbGetAllItems(),
-        dbGetItemHistory(),
-      ]);
-      set({ items, itemHistory, isSubmitting: false });
+      const itemHistory = await dbGetItemHistory();
+      set((state) => ({
+        items: state.items.map((i) => (i.id === id ? updated : i)),
+        itemHistory,
+        isSubmitting: false,
+      }));
     } catch (err) {
       set({
         isSubmitting: false,
@@ -866,8 +878,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: now,
       };
       await dbInsertActivity(newActivity);
-      const activities = await dbGetAllActivities();
-      set({ activities, isSubmitting: false });
+      set((state) => ({
+        activities: [newActivity, ...state.activities],
+        isSubmitting: false,
+      }));
       return newActivity;
     } catch (err) {
       set({
@@ -894,8 +908,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: new Date().toISOString(),
       };
       await dbUpdateActivity(updated);
-      const activities = await dbGetAllActivities();
-      set({ activities, isSubmitting: false });
+      set((state) => ({
+        activities: state.activities.map((a) => (a.id === id ? updated : a)),
+        isSubmitting: false,
+      }));
     } catch (err) {
       set({
         isSubmitting: false,
@@ -984,31 +1000,36 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         createdAt: now,
         updatedAt: now,
       };
-      // Persist first. If Android denies the alarm, the user still has the
-      // reminder and sees an explicit warning instead of losing the record.
       await dbInsertReminder(draft);
+      set((state) => ({
+        reminders: [...state.reminders, draft].sort((a, b) =>
+          `${a.dateISO}T${a.timeString}`.localeCompare(`${b.dateISO}T${b.timeString}`)
+        ),
+        isSubmitting: false,
+      }));
+
+      // Schedule Android alarms asynchronously so saving/closing never blocks UI.
       const settings = get().settings;
-      const notifId = await scheduleReminderNotification(
+      const activeCount = get().reminders.filter(reminderNeedsAlarm).length;
+      void scheduleReminderNotification(
         draft,
         settings.notificationsEnabled,
         settings.alarmRepeatCount || 1,
         settings.alertVoice,
         true,
-        getReminderTriggerBudget(
-          get().reminders.filter(reminderNeedsAlarm).length + 1
-        ),
+        getReminderTriggerBudget(activeCount),
         settings.preferredCalendar === 'AD'
-      );
-      if (notifId) {
+      ).then(async (notifId) => {
+        if (!notifId) return;
         await dbUpdateReminderNotificationId(draft.id, notifId);
-      }
-      const finalReminder: ReminderItem = {
-        ...draft,
-        notificationId: notifId,
-      };
-      const reminders = await dbGetAllReminders();
-      set({ reminders, isSubmitting: false });
-      return finalReminder;
+        set((state) => ({
+          reminders: state.reminders.map((r) =>
+            r.id === draft.id ? { ...r, notificationId: notifId } : r
+          ),
+        }));
+      });
+
+      return draft;
     } catch (err) {
       set({
         isSubmitting: false,
@@ -1033,31 +1054,34 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         ...validated,
         updatedAt: new Date().toISOString(),
       };
-      // Write the user's edits before touching alarms. A scheduling failure
-      // must not silently discard the newly edited time or recurrence.
       await dbUpdateReminder(draft);
+      set((state) => ({
+        reminders: state.reminders.map((r) => (r.id === id ? draft : r)),
+        isSubmitting: false,
+      }));
+
+      // Rebuild Android alarms in the background so edits close immediately.
       const settings = get().settings;
-      const notifId = await scheduleReminderNotification(
+      const activeCount = get().reminders.filter(reminderNeedsAlarm).length;
+      void scheduleReminderNotification(
         draft,
         settings.notificationsEnabled,
         settings.alarmRepeatCount || 1,
         settings.alertVoice,
         true,
-        getReminderTriggerBudget(
-          get().reminders.filter(reminderNeedsAlarm).length
-        ),
+        getReminderTriggerBudget(activeCount),
         settings.preferredCalendar === 'AD'
-      );
-      const updated: ReminderItem = {
-        ...draft,
-        notificationId: notifId,
-      };
-      if (notifId !== (draft.notificationId || '')) {
+      ).then(async (notifId) => {
+        if (notifId === (draft.notificationId || '')) return;
         await dbUpdateReminderNotificationId(id, notifId);
-      }
-      const reminders = await dbGetAllReminders();
-      set({ reminders, isSubmitting: false });
-      return updated;
+        set((state) => ({
+          reminders: state.reminders.map((r) =>
+            r.id === id ? { ...r, notificationId: notifId } : r
+          ),
+        }));
+      });
+
+      return draft;
     } catch (err) {
       set({
         isSubmitting: false,
@@ -1100,29 +1124,26 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         }));
         await dbUpdateReminder(updated);
 
-        // Rebuild the rolling plan so checking today off cancels today's
-        // remaining bursts and starts again at the next uncompleted date.
+        // Rebuild the rolling plan in the background so tapping stays instant (0ms).
         const settings = get().settings;
-        const notifId = await scheduleReminderNotification(
+        const activeCount = get().reminders.filter(reminderNeedsAlarm).length;
+        void scheduleReminderNotification(
           updated,
           settings.notificationsEnabled,
           settings.alarmRepeatCount || 1,
           settings.alertVoice,
           false,
-          getReminderTriggerBudget(
-            get().reminders.filter(reminderNeedsAlarm).length
-          ),
+          getReminderTriggerBudget(activeCount),
           settings.preferredCalendar === 'AD'
-        );
-        if (notifId !== (updated.notificationId || '')) {
+        ).then(async (notifId) => {
+          if (notifId === (updated.notificationId || '')) return;
           await dbUpdateReminderNotificationId(id, notifId);
-        }
-        set((state) => ({
-          reminders: state.reminders.map((r) =>
-            r.id === id ? { ...updated, notificationId: notifId } : r
-          ),
-          error: null,
-        }));
+          set((state) => ({
+            reminders: state.reminders.map((r) =>
+              r.id === id ? { ...updated, notificationId: notifId } : r
+            ),
+          }));
+        });
         return;
       }
 
@@ -1205,26 +1226,24 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       try {
         await dbUpdateReminder(updated);
         const settings = get().settings;
-        const notifId = await scheduleReminderNotification(
+        const activeCount = get().reminders.filter(reminderNeedsAlarm).length;
+        void scheduleReminderNotification(
           updated,
           settings.notificationsEnabled,
           settings.alarmRepeatCount || 1,
           settings.alertVoice,
           false,
-          getReminderTriggerBudget(
-            get().reminders.filter(reminderNeedsAlarm).length
-          ),
+          getReminderTriggerBudget(activeCount),
           settings.preferredCalendar === 'AD'
-        );
-        if (notifId !== (updated.notificationId || '')) {
+        ).then(async (notifId) => {
+          if (notifId === (updated.notificationId || '')) return;
           await dbUpdateReminderNotificationId(id, notifId);
-        }
-        set((state) => ({
-          reminders: state.reminders.map((r) =>
-            r.id === id ? { ...updated, notificationId: notifId } : r
-          ),
-          error: null,
-        }));
+          set((state) => ({
+            reminders: state.reminders.map((r) =>
+              r.id === id ? { ...updated, notificationId: notifId } : r
+            ),
+          }));
+        });
       } catch (err) {
         set((state) => ({
           reminders: state.reminders.map((r) => (r.id === id ? existing : r)),
@@ -1250,9 +1269,9 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     }));
 
     try {
-      await cancelReminderNotification(existing.notificationId);
-      await cancelScheduledReminderPlan(id);
       await dbUpdateReminder(updated);
+      void cancelReminderNotification(existing.notificationId);
+      void cancelScheduledReminderPlan(id);
     } catch (err) {
       set((state) => ({
         reminders: state.reminders.map((r) => (r.id === id ? existing : r)),
@@ -1362,8 +1381,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: now,
       };
       await dbInsertSavingsGoal(newGoal);
-      const savingsGoals = await dbGetAllSavingsGoals();
-      set({ savingsGoals, isSubmitting: false });
+      set((state) => ({
+        savingsGoals: [...state.savingsGoals, newGoal],
+        isSubmitting: false,
+      }));
       return newGoal;
     } catch (err) {
       set({
@@ -1391,8 +1412,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         updatedAt: new Date().toISOString(),
       };
       await dbUpdateSavingsGoal(updated);
-      const savingsGoals = await dbGetAllSavingsGoals();
-      set({ savingsGoals, isSubmitting: false });
+      set((state) => ({
+        savingsGoals: state.savingsGoals.map((g) => (g.id === id ? updated : g)),
+        isSubmitting: false,
+      }));
     } catch (err) {
       set({
         isSubmitting: false,
@@ -1648,33 +1671,45 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       appLockLockedUntil: get().settings.appLockLockedUntil,
     };
 
-    // Materialize inline photos before SQLite starts pointing at them.
-    const restoredItems = [];
-    for (const item of payload.items) {
-      let imageUri = item.imageUri || '';
-      if (item.imageBase64) {
-        const restoredUri = await restorePersistedItemImage(
-          item.imageBase64,
-          item.imageExtension
-        );
-        // The bundled photo is the portable truth. If it cannot be written,
-        // clear the stale source-device path instead of showing a broken image.
-        imageUri = restoredUri || '';
+    // Materialize inline item & transaction photos before SQLite starts pointing at them.
+    const materializeImages = async <
+      T extends { imageUri?: string; imageBase64?: string; imageExtension?: string }
+    >(
+      records: T[]
+    ): Promise<T[]> => {
+      const out: T[] = [];
+      for (const rec of records) {
+        let imageUri = rec.imageUri || '';
+        if (rec.imageBase64) {
+          const restoredUri = await restorePersistedItemImage(
+            rec.imageBase64,
+            rec.imageExtension
+          );
+          imageUri = restoredUri || '';
+        }
+        out.push({
+          ...rec,
+          imageUri,
+          imageBase64: undefined,
+          imageExtension: undefined,
+        });
       }
-      restoredItems.push({
-        ...item,
-        imageUri,
-        imageBase64: undefined,
-        imageExtension: undefined,
-      });
-    }
+      return out;
+    };
+
+    const restoredItems = await materializeImages(payload.items);
+    const restoredTransactions = await materializeImages(payload.transactions);
 
     // Cancel any existing scheduled notifications before overwriting database
     for (const existing of get().reminders) {
       await cancelReminderNotification(existing.notificationId);
       await cancelScheduledReminderPlan(existing.id);
     }
-    await dbRestoreBackup({ ...payload, items: restoredItems });
+    await dbRestoreBackup({
+      ...payload,
+      items: restoredItems,
+      transactions: restoredTransactions,
+    });
     await get().hydrateFromDB();
 
     // Backups never carry credentials, so re-apply this device's lock state.

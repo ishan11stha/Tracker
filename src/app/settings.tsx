@@ -54,6 +54,8 @@ import {
 import {
   getExactAlarmPermissionStatus,
   getNotificationPermissionGranted,
+  openBatteryOptimizationSettings,
+  openExactAlarmSettings,
   requestExactAlarmPermission,
   requestNotificationPermissions,
   triggerImmediateReminderAlert,
@@ -1038,32 +1040,83 @@ export default function SettingsScreen() {
                   </Text>
                 </TouchableOpacity>
               ) : null}
-              {exactStatus === 'denied' ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
+                {exactStatus === 'denied' ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      void openExactAlarmSettings().then(() =>
+                        refreshPermissions()
+                      );
+                    }}
+                    style={{
+                      paddingHorizontal: 11,
+                      paddingVertical: 7,
+                      borderRadius: 10,
+                      backgroundColor: activeControlFill,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: '#FFFFFF',
+                        fontSize: 11.5,
+                        fontWeight: '700',
+                      }}
+                    >
+                      Allow Alarms &amp; Reminders
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() => {
+                      void openExactAlarmSettings().then(() =>
+                        refreshPermissions()
+                      );
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                      backgroundColor: theme.inputBg,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: theme.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: '700',
+                      }}
+                    >
+                      Alarms &amp; Reminders Settings
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 <TouchableOpacity
                   onPress={() => {
-                    void requestExactAlarmPermission().then(() =>
-                      refreshPermissions()
-                    );
+                    void openBatteryOptimizationSettings();
                   }}
                   style={{
-                    alignSelf: 'flex-start',
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
                     borderRadius: 10,
-                    backgroundColor: activeControlFill,
+                    backgroundColor: theme.inputBg,
+                    borderWidth: 1,
+                    borderColor: theme.border,
                   }}
                 >
                   <Text
                     style={{
-                      color: '#FFFFFF',
-                      fontSize: 12,
+                      color: theme.textSecondary,
+                      fontSize: 11.5,
                       fontWeight: '700',
                     }}
                   >
-                    Allow exact alarms
+                    Unrestricted Battery Settings
                   </Text>
                 </TouchableOpacity>
-              ) : null}
+              </View>
             </View>
           ) : null}
 

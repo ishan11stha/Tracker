@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { useShallow } from 'zustand/react/shallow';
 import {
   KeyboardAvoidingView,
@@ -21,6 +22,8 @@ import {
   ChevronRight,
   Circle,
   Clock,
+  MoreVertical,
+  Pencil,
   Plus,
   Repeat,
   RotateCcw,
@@ -57,7 +60,12 @@ import {
   isReminderScheduledOnDate,
 } from '../../types';
 import { ReminderFormModal } from '../../components/modals/ReminderFormModal';
-import { triggerImmediateReminderAlert } from '../../utils/notifications';
+import {
+  getExactAlarmPermissionStatus,
+  openBatteryOptimizationSettings,
+  openExactAlarmSettings,
+  triggerImmediateReminderAlert,
+} from '../../utils/notifications';
 import {
   compareRemindersByNextOccurrence,
   isReminderOverdueOnDate,
@@ -116,6 +124,25 @@ export default function RemindersScreen() {
     nptNow.isoDate
   );
   const [cancelReason, setCancelReason] = useState('');
+  const [menuTarget, setMenuTarget] = useState<{
+    rem: ReminderItem;
+    activeDateISO: string;
+    checkedOnDate: boolean;
+    cancelReasonOnDate: string | null;
+  } | null>(null);
+  const [exactAlarmDenied, setExactAlarmDenied] = useState(false);
+
+  const refreshExactAlarmStatus = useCallback(() => {
+    void getExactAlarmPermissionStatus().then((status) => {
+      setExactAlarmDenied(status === 'denied');
+    });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshExactAlarmStatus();
+    }, [refreshExactAlarmStatus])
+  );
   const [editingReminder, setEditingReminder] =
     useState<ReminderItem | null>(null);
 
@@ -382,6 +409,87 @@ export default function RemindersScreen() {
             isDark={isDark}
           />
         </HeroCard>
+
+        {settings.notificationsEnabled && exactAlarmDenied && (
+          <View
+            style={[
+              styles.reminderCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.warning,
+                marginBottom: 12,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                fontSize: 12.5,
+                fontWeight: '700',
+                color: theme.textPrimary,
+                marginBottom: 4,
+              }}
+            >
+              Allow Alarms &amp; Unrestricted Battery
+            </Text>
+            <Text
+              style={{
+                fontSize: 11.5,
+                color: theme.textSecondary,
+                marginBottom: 10,
+              }}
+            >
+              Android currently restricts exact alarms. Grant access so reminders fire on time.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  void openExactAlarmSettings().then(() =>
+                    refreshExactAlarmStatus()
+                  );
+                }}
+                style={{
+                  paddingHorizontal: 11,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  backgroundColor: palette.accent,
+                }}
+              >
+                <Text
+                  style={{
+                    color: palette.onAccent,
+                    fontSize: 11.5,
+                    fontWeight: '700',
+                  }}
+                >
+                  Allow Alarms &amp; Reminders
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  void openBatteryOptimizationSettings();
+                }}
+                style={{
+                  paddingHorizontal: 11,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  backgroundColor: theme.inputBg,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text
+                  style={{
+                    color: theme.textSecondary,
+                    fontSize: 11.5,
+                    fontWeight: '700',
+                  }}
+                >
+                  Battery Settings
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* Interactive Embedded Nepali Calendar View when "Calendar" tab is active */}
         {activeTab === 'calendar' && (
@@ -762,9 +870,10 @@ export default function RemindersScreen() {
                         style={[
                           styles.overdueBanner,
                           {
-                            backgroundColor: isDark
-                              ? 'rgba(201, 227, 210, 0.12)'
-                              : '#EDF2EE',
+                            backgroundColor: theme.incomeBg,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: 8,
                           },
                         ]}
                       >
@@ -804,77 +913,28 @@ export default function RemindersScreen() {
                       <View style={styles.overdueBanner}>
                         <AlertTriangle size={12} color={theme.expense} />
                         <Text style={[styles.overdueText, { color: theme.expense }]}>
-                          Overdue in Nepal Standard Time
+                          {isBS ? 'Overdue in Nepal Standard Time' : 'Overdue'}
                         </Text>
                       </View>
                     )}
                   </TouchableOpacity>
 
-                  <View style={styles.actionsCol}>
-                    {cancelReasonOnDate && (
-                      <TouchableOpacity
-                        onPress={() => {
-                          void restoreCancelledReminder(rem.id, activeDateISO);
-                        }}
-                        style={[
-                          styles.cancelChipBtn,
-                          {
-                            backgroundColor: theme.incomeBg,
-                            borderColor: theme.income,
-                          },
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Restore reminder ${rem.title}`}
-                        hitSlop={6}
-                      >
-                        <RotateCcw size={12} color={theme.income} />
-                        <Text
-                          style={[styles.cancelChipText, { color: theme.income }]}
-                        >
-                          Restore
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                    {(activeTab === 'upcoming' ||
-                      activeTab === 'overdue' ||
-                      activeTab === 'calendar') &&
-                      !cancelReasonOnDate &&
-                      !checkedOnDate && (
-                        <TouchableOpacity
-                          onPress={() => {
-                            setCancelTarget(rem);
-                            setCancelTargetDateISO(activeDateISO);
-                            setCancelReason('');
-                          }}
-                          style={[
-                            styles.cancelChipBtn,
-                            {
-                              backgroundColor: theme.expenseBg,
-                              borderColor: theme.expense,
-                            },
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Cancel reminder ${rem.title}`}
-                          hitSlop={6}
-                        >
-                          <XCircle size={12} color={theme.expense} />
-                          <Text
-                            style={[styles.cancelChipText, { color: theme.expense }]}
-                          >
-                            Cancel
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                    <TouchableOpacity
-                      onPress={() => handleDelete(rem)}
-                      style={styles.iconBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete reminder ${rem.title}`}
-                      hitSlop={10}
-                    >
-                      <Trash2 size={15} color={theme.expense} />
-                    </TouchableOpacity>
-                  </View>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setMenuTarget({
+                        rem,
+                        activeDateISO,
+                        checkedOnDate,
+                        cancelReasonOnDate,
+                      })
+                    }
+                    style={[styles.iconBtn, { padding: 6 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Actions for reminder ${rem.title}`}
+                    hitSlop={10}
+                  >
+                    <MoreVertical size={17} color={theme.textSecondary} />
+                  </TouchableOpacity>
                 </View>
 
                 {rem.description ? (
@@ -909,6 +969,147 @@ export default function RemindersScreen() {
           }}
         />
       )}
+
+      <Modal
+        visible={Boolean(menuTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuTarget(null)}
+      >
+        <View style={[styles.cancelOverlay, { backgroundColor: theme.modalOverlay }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setMenuTarget(null)}
+          />
+          <View
+            style={[
+              styles.cancelDialog,
+              { backgroundColor: theme.card, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.cancelHeaderRow}>
+              <Text
+                style={[styles.cancelTitle, { color: theme.textPrimary, flex: 1 }]}
+                numberOfLines={1}
+              >
+                {menuTarget?.rem.title}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setMenuTarget(null)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Close actions"
+              >
+                <X size={18} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 8, marginTop: 8 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  const target = menuTarget?.rem;
+                  setMenuTarget(null);
+                  if (target) {
+                    setEditingReminder(target);
+                    setFormVisible(true);
+                  }
+                }}
+                style={[
+                  styles.menuActionRow,
+                  { backgroundColor: theme.inputBg, borderColor: theme.border },
+                ]}
+              >
+                <Pencil size={15} color={theme.textPrimary} />
+                <Text style={[styles.menuActionText, { color: theme.textPrimary }]}>
+                  Edit Reminder
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  const target = menuTarget?.rem;
+                  setMenuTarget(null);
+                  if (target) {
+                    void triggerImmediateReminderAlert(
+                      target,
+                      settings.alarmRepeatCount || 1,
+                      settings.alertVoice
+                    );
+                  }
+                }}
+                style={[
+                  styles.menuActionRow,
+                  { backgroundColor: theme.inputBg, borderColor: theme.border },
+                ]}
+              >
+                <Bell size={15} color={palette.accentText} />
+                <Text style={[styles.menuActionText, { color: theme.textPrimary }]}>
+                  Test Alert Sound
+                </Text>
+              </TouchableOpacity>
+
+              {menuTarget?.cancelReasonOnDate ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    const m = menuTarget;
+                    setMenuTarget(null);
+                    if (m) {
+                      void restoreCancelledReminder(m.rem.id, m.activeDateISO);
+                    }
+                  }}
+                  style={[
+                    styles.menuActionRow,
+                    { backgroundColor: theme.incomeBg, borderColor: theme.income },
+                  ]}
+                >
+                  <RotateCcw size={15} color={theme.income} />
+                  <Text style={[styles.menuActionText, { color: theme.income }]}>
+                    Restore Reminder
+                  </Text>
+                </TouchableOpacity>
+              ) : !menuTarget?.checkedOnDate ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    const m = menuTarget;
+                    setMenuTarget(null);
+                    if (m) {
+                      setCancelTarget(m.rem);
+                      setCancelTargetDateISO(m.activeDateISO);
+                      setCancelReason('');
+                    }
+                  }}
+                  style={[
+                    styles.menuActionRow,
+                    { backgroundColor: theme.expenseBg, borderColor: theme.expense },
+                  ]}
+                >
+                  <XCircle size={15} color={theme.expense} />
+                  <Text style={[styles.menuActionText, { color: theme.expense }]}>
+                    Cancel with Reason
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+
+              <TouchableOpacity
+                onPress={() => {
+                  const target = menuTarget?.rem;
+                  setMenuTarget(null);
+                  if (target) handleDelete(target);
+                }}
+                style={[
+                  styles.menuActionRow,
+                  { backgroundColor: theme.inputBg, borderColor: theme.border },
+                ]}
+              >
+                <Trash2 size={15} color={theme.expense} />
+                <Text style={[styles.menuActionText, { color: theme.expense }]}>
+                  Delete Reminder
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={Boolean(cancelTarget)}
@@ -1127,28 +1328,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     color: 'rgba(248, 250, 252, 0.7)',
   },
-  tabsContainer: {
-    flexDirection: 'row',
-    borderRadius: 10,
-    padding: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
-    gap: 2,
-  },
-  tabButton: {
-    flex: 1,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabButtonActive: {
-    backgroundColor: '#FFFFFF',
-  },
-  tabButtonText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
   calendarCard: {
     borderRadius: 22,
     padding: 16,
@@ -1226,21 +1405,6 @@ const styles = StyleSheet.create({
   addOnDateLink: {
     fontSize: 12,
     fontWeight: '600',
-  },
-  emptyCard: {
-    borderRadius: 18,
-    padding: 26,
-    borderWidth: 1,
-    alignItems: 'center',
-    gap: 8,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  emptySub: {
-    fontSize: 12,
-    textAlign: 'center',
   },
   reminderCard: {
     borderRadius: 18,
@@ -1330,6 +1494,19 @@ const styles = StyleSheet.create({
   },
   cancelChipText: {
     fontSize: 11,
+    fontWeight: '700',
+  },
+  menuActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  menuActionText: {
+    fontSize: 13.5,
     fontWeight: '700',
   },
   cancelOverlay: {

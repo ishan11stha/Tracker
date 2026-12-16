@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Calendar, Check, X } from 'lucide-react-native';
+import { Calendar, Check, ChevronDown, ChevronUp, X } from 'lucide-react-native';
 import {
   ACTIVITY_CATEGORIES,
   ActivityRecord,
@@ -80,6 +80,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
 
   const [showCalendar, setShowCalendar] = useState(false);
   const [numInput, setNumInput] = useState('30');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   const npt = getNowInNPT();
   const defaultTime = `${String(npt.hours).padStart(2, '0')}:${String(
@@ -130,6 +131,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
           completedDates: editingActivity.completedDates || [],
         });
         setNumInput(String(editingActivity.numericValue));
+        setShowMoreOptions(Boolean(editingActivity.description?.trim()));
       } else {
         const now = getNowInNPT();
         const nowTime = `${String(now.hours).padStart(2, '0')}:${String(
@@ -148,6 +150,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
           completedDates: [],
         });
         setNumInput('30');
+        setShowMoreOptions(false);
       }
     }
   }, [visible, editingActivity, initialDateISO, reset]);
@@ -165,7 +168,10 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
     }
   };
 
-  const bsDate = adToBs(currentDateISO || npt.isoDate);
+  const bsDate = useMemo(
+    () => adToBs(currentDateISO || npt.isoDate),
+    [currentDateISO, npt.isoDate]
+  );
 
   return (
     <Modal
@@ -234,7 +240,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
                       {
                         backgroundColor: theme.inputBg,
                         color: theme.textPrimary,
-                        borderColor: errors.title ? '#BD342D' : theme.border,
+                        borderColor: errors.title ? '#A9322C' : theme.border,
                       },
                     ]}
                   />
@@ -379,7 +385,41 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
               </View>
             )}
 
-            {/* Optional 1-line Note */}
+            {/* Collapsible Note */}
+            <TouchableOpacity
+              onPress={() => setShowMoreOptions((v) => !v)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                marginBottom: showMoreOptions ? 12 : 4,
+                borderRadius: 12,
+                borderWidth: 1,
+                backgroundColor: theme.inputBg,
+                borderColor: theme.border,
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showMoreOptions }}
+            >
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                  color: theme.textSecondary,
+                }}
+              >
+                Notes (Optional)
+              </Text>
+              {showMoreOptions ? (
+                <ChevronUp size={16} color={theme.textSecondary} />
+              ) : (
+                <ChevronDown size={16} color={theme.textSecondary} />
+              )}
+            </TouchableOpacity>
+
+            {showMoreOptions && (
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: theme.textSecondary }]}>
                 Note (Optional)
@@ -405,6 +445,7 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
                 )}
               />
             </View>
+            )}
 
             <TouchableOpacity
               disabled={isSubmitting}
@@ -427,14 +468,16 @@ export const ActivityFormModal: React.FC<ActivityFormModalProps> = ({
           </ScrollView>
         </View>
 
-        <NepaliCalendarModal
-          visible={showCalendar}
-          selectedDateISO={currentDateISO || npt.isoDate}
-          onSelectDate={(iso) => setValue('dateISO', iso)}
-          onClose={() => setShowCalendar(false)}
-          accentColor={palette.accent}
-          title="Select Date"
-        />
+        {showCalendar && (
+          <NepaliCalendarModal
+            visible={showCalendar}
+            selectedDateISO={currentDateISO || npt.isoDate}
+            onSelectDate={(iso) => setValue('dateISO', iso)}
+            onClose={() => setShowCalendar(false)}
+            accentColor={palette.accent}
+            title="Select Date"
+          />
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -497,38 +540,6 @@ const styles = StyleSheet.create({
     minHeight: 46,
     fontSize: 14,
   },
-  amountUnitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  numInput: {
-    width: 76,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 44,
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  unitPillsRow: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 6,
-  },
-  unitChip: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
-  unitChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
   catRow: {
     flexDirection: 'row',
     gap: 8,
@@ -558,7 +569,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   errorText: {
-    color: '#BD342D',
+    color: '#A9322C',
     fontSize: 11,
     marginTop: 4,
     fontWeight: '600',

@@ -67,6 +67,7 @@ export interface Transaction {
   toAccountId?: string;
   accountScope?: AccountScope;
   recurrence?: TransactionRecurrence;
+  imageUri?: string;
   description: string;
   createdAt: string;
   updatedAt: string;
@@ -112,6 +113,7 @@ export const transactionSchema = z.object({
   toAccountId: z.string().optional(),
   accountScope: z.enum(['Personal', 'Family']).optional(),
   recurrence: z.enum(['none', 'weekly', 'monthly']).optional().default('none'),
+  imageUri: z.string().optional().default(''),
   description: z.string().max(500, 'Notes cannot exceed 500 characters'),
 });
 
@@ -589,6 +591,8 @@ export const vaultBackupSchema = z.object({
       id: z.string().min(1),
       createdAt: z.string(),
       updatedAt: z.string(),
+      imageBase64: z.string().optional(),
+      imageExtension: z.string().optional(),
     })
   ),
   items: z.array(

@@ -31,8 +31,8 @@ interface CategoryIconBadgeProps {
 }
 
 /* One quiet mineral palette instead of a different neon hue per category. */
-const GLYPH_LIGHT = ['#B8432E', '#1B6B4A', '#1C5D7A', '#8E520E', '#BD342D', '#3A726A'];
-const GLYPH_DARK = ['#E87E6B', '#4CC38A', '#5EA8D6', '#E5A94E', '#EB6F6A', '#B7DDD5'];
+const GLYPH_LIGHT = ['#9E4234', '#165E47', '#24536E', '#854F1A', '#A9322C', '#3A726A'];
+const GLYPH_DARK = ['#E48978', '#63C29B', '#74B0D1', '#E0A967', '#E67A73', '#B7DDD5'];
 
 const RULES: { match: string[]; Icon: LucideIcon }[] = [
   { match: ['food', 'dining', 'coffee'], Icon: Utensils },

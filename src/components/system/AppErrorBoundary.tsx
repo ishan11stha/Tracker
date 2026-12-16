@@ -62,7 +62,7 @@ export class AppErrorBoundary extends React.Component<
             { backgroundColor: dark ? '#2A1D1B' : '#F3E9E7' },
           ]}
         >
-          <AlertTriangle size={28} color={dark ? '#EB6F6A' : '#BD342D'} />
+          <AlertTriangle size={28} color={dark ? '#E67A73' : '#A9322C'} />
         </View>
         <Text style={[styles.title, { color: ink }]}>Something went wrong</Text>
         <Text style={[styles.message, { color: body }]}>

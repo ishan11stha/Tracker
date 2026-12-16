@@ -89,7 +89,7 @@ export const MoneyInsightsSection = React.memo(
               },
             ]}
           >
-            <Target size={19} color={isDark ? '#4CC38A' : '#1B6B4A'} />
+            <Target size={19} color={theme.income} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.goalsBannerTitle, { color: theme.textPrimary }]}>
@@ -119,7 +119,7 @@ export const MoneyInsightsSection = React.memo(
           title="Personal vs Family Wallets"
           subtitle="Ownership split & individual account balances"
           isDark={isDark}
-          accentColor={isDark ? '#5EA8D6' : '#1C5D7A'}
+          accentColor={isDark ? '#74B0D1' : '#24536E'}
           headerActionText="Manage"
           onHeaderActionPress={onPressManageWallets}
         >
@@ -136,8 +136,8 @@ export const MoneyInsightsSection = React.memo(
               style={[
                 styles.scopeDetailCard,
                 {
-                  backgroundColor: isDark ? '#2B2F2C' : '#F5F3EE',
-                  borderColor: isDark ? '#2A2E37' : '#DDD8CD',
+                  backgroundColor: isDark ? '#2B2F2C' : '#F3F1EA',
+                  borderColor: theme.border,
                 },
               ]}
             >
@@ -165,8 +165,8 @@ export const MoneyInsightsSection = React.memo(
               style={[
                 styles.scopeDetailCard,
                 {
-                  backgroundColor: isDark ? '#2B2F2C' : '#F5F3EE',
-                  borderColor: isDark ? '#2A2E37' : '#DDD8CD',
+                  backgroundColor: isDark ? '#2B2F2C' : '#F3F1EA',
+                  borderColor: theme.border,
                 },
               ]}
             >
@@ -241,19 +241,62 @@ export const MoneyInsightsSection = React.memo(
             </Text>
           ) : (
             <View style={styles.budgetList}>
+              {(() => {
+                const totalLimit = budgetRows.reduce((s, r) => s + r.limit, 0);
+                const totalSpent = budgetRows.reduce((s, r) => s + r.spent, 0);
+                const remaining = Math.max(0, totalLimit - totalSpent);
+                const now = new Date();
+                const daysInMonth = new Date(
+                  now.getFullYear(),
+                  now.getMonth() + 1,
+                  0
+                ).getDate();
+                const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
+                const dailySafe = remaining / daysLeft;
+                return (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: 11,
+                      paddingVertical: 8,
+                      marginBottom: 8,
+                      borderRadius: 11,
+                      borderWidth: 1,
+                      backgroundColor: isDark ? '#212523' : '#F3F1EA',
+                      borderColor: theme.border,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: '700',
+                        color: theme.textSecondary,
+                      }}
+                    >
+                      Daily safe-to-spend ({daysLeft}d left)
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '800',
+                        fontVariant: ['tabular-nums'],
+                        color: remaining > 0 ? theme.income : theme.expense,
+                      }}
+                    >
+                      {formatCurrency(dailySafe, currency, false, privateMode)}/day
+                    </Text>
+                  </View>
+                );
+              })()}
               {budgetRows.map((b) => {
                 const barColor =
                   b.pct >= 100
-                    ? isDark
-                      ? '#EB6F6A'
-                      : '#BD342D'
+                    ? theme.expense
                     : b.pct >= 80
-                      ? isDark
-                        ? '#C4A46E'
-                        : '#80603A'
-                      : isDark
-                        ? '#4CC38A'
-                        : '#1B6B4A';
+                      ? theme.warning
+                      : theme.income;
                 return (
                   <TouchableOpacity
                     key={b.category}

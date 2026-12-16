@@ -182,7 +182,7 @@ export default function RootLayout() {
             </Text>
             <ActivityIndicator
               size="large"
-              color={isDark ? '#5EA8D6' : '#1C1E1C'}
+              color={isDark ? '#74B0D1' : '#1C1E1C'}
               style={{ marginTop: 24 }}
             />
           </View>

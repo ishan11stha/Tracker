@@ -73,7 +73,7 @@ export function OnboardingModal({ visible, onComplete }: OnboardingModalProps) {
   const isDark = themeMode === 'dark';
   const theme = getThemeColors(isDark);
   const bg = isDark ? '#0E0F12' : '#F5F3EE';
-  const accent = isDark ? '#5EA8D6' : '#1C5D7A';
+  const accent = isDark ? '#74B0D1' : '#24536E';
   const onAccent = isDark ? '#0D1A21' : '#FFFFFF';
 
   const handleFinish = async () => {
@@ -237,7 +237,7 @@ export function OnboardingModal({ visible, onComplete }: OnboardingModalProps) {
                     icon: (
                       <Package
                         size={18}
-                        color={isDark ? '#5EA8D6' : '#1C5D7A'}
+                        color={isDark ? '#74B0D1' : '#24536E'}
                       />
                     ),
                     title: 'Personal Items & Lending',
@@ -247,7 +247,7 @@ export function OnboardingModal({ visible, onComplete }: OnboardingModalProps) {
                     icon: (
                       <Bell
                         size={18}
-                        color={isDark ? '#E87E6B' : '#B8432E'}
+                        color={isDark ? '#E48978' : '#9E4234'}
                       />
                     ),
                     title: 'Habits & Smart Alerts',
@@ -257,7 +257,7 @@ export function OnboardingModal({ visible, onComplete }: OnboardingModalProps) {
                     icon: (
                       <ShieldCheck
                         size={18}
-                        color={isDark ? '#E5A94E' : '#8E520E'}
+                        color={isDark ? '#E0A967' : '#854F1A'}
                       />
                     ),
                     title: '100% Offline & Private',
@@ -485,7 +485,7 @@ export function OnboardingModal({ visible, onComplete }: OnboardingModalProps) {
                   }
                 ]}
               >
-                <Mic size={32} color="#4CC38A" />
+                <Mic size={32} color="#63C29B" />
               </View>
               <Text style={[styles.title, { color: theme.textPrimary }]}>
                 Log Anything in Seconds
@@ -500,17 +500,17 @@ export function OnboardingModal({ visible, onComplete }: OnboardingModalProps) {
                 {[
                   {
                     tag: 'EXPENSE',
-                    color: isDark ? '#EB6F6A' : '#BD342D',
+                    color: isDark ? '#E67A73' : '#A9322C',
                     example: '"Paid 12 for coffee"',
                   },
                   {
                     tag: 'INCOME',
-                    color: isDark ? '#4CC38A' : '#1B6B4A',
+                    color: isDark ? '#63C29B' : '#165E47',
                     example: '"Received 2500 salary"',
                   },
                   {
                     tag: 'REMINDER',
-                    color: isDark ? '#E87E6B' : '#B8432E',
+                    color: isDark ? '#E48978' : '#9E4234',
                     example: '"Remind me gym 7am daily"',
                   },
                   {

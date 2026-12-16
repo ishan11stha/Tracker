@@ -171,7 +171,7 @@ export function AppLockGate({
 
   const theme = getThemeColors(isDark);
   const bg = isDark ? '#0E0F12' : '#F5F3EE';
-  const accent = isDark ? '#5EA8D6' : '#1C5D7A';
+  const accent = isDark ? '#74B0D1' : '#24536E';
 
   const beginLockout = () => {
     const until = Date.now() + PIN_LOCKOUT_MS;
@@ -266,8 +266,8 @@ export function AppLockGate({
                       backgroundColor: filled ? accent : 'transparent',
                       borderColor: errorText
                         ? isDark
-                          ? '#EB6F6A'
-                          : '#BD342D'
+                          ? '#E67A73'
+                          : '#A9322C'
                         : filled
                           ? accent
                           : theme.border,
@@ -281,7 +281,7 @@ export function AppLockGate({
           <Text
             style={[
               styles.errorText,
-              { color: isDark ? '#EB6F6A' : '#BD342D' },
+              { color: isDark ? '#E67A73' : '#A9322C' },
             ]}
             accessibilityLiveRegion="polite"
           >
@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#EB6F6A',
+    color: '#E67A73',
     marginTop: 12,
   },
   keypad: {

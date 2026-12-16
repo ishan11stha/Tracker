@@ -69,36 +69,36 @@ interface SavingsGoalFormModalProps {
 
 
 const GOAL_LIGHT_ACCENTS: Record<string, string> = {
-  '#A65B52': '#BD342D',
+  '#A65B52': '#A9322C',
   '#B47A8C': '#8A4E63',
   '#94566A': '#8A4E63',
   '#9C7A4A': '#80603A',
   '#7C5F3A': '#80603A',
-  '#5D7894': '#1C5D7A',
-  '#52708B': '#1C5D7A',
-  '#4F6478': '#1C5D7A',
+  '#5D7894': '#24536E',
+  '#52708B': '#24536E',
+  '#4F6478': '#24536E',
   '#4F726C': '#3A726A',
-  '#7A6882': '#8E520E',
-  '#3D7956': '#1B6B4A',
+  '#7A6882': '#854F1A',
+  '#3D7956': '#165E47',
   '#3F7A72': '#3A726A',
 };
 
 const GOAL_DARK_ACCENTS: Record<string, string> = {
-  '#1B6B4A': '#4CC38A',
-  '#52708B': '#5EA8D6',
-  '#5D7894': '#5EA8D6',
-  '#7A6882': '#E5A94E',
-  '#BD342D': '#EB6F6A',
-  '#A65B52': '#EB6F6A',
+  '#165E47': '#63C29B',
+  '#52708B': '#74B0D1',
+  '#5D7894': '#74B0D1',
+  '#7A6882': '#E0A967',
+  '#A9322C': '#E67A73',
+  '#A65B52': '#E67A73',
   '#3A726A': '#B7DDD5',
   '#3F7A72': '#B7DDD5',
   '#7C5F3A': '#C4A46E',
   '#9C7A4A': '#C4A46E',
   '#5B5E7A': '#A9B0CE',
-  '#1C5D7A': '#5EA8D6',
-  '#4F6478': '#5EA8D6',
+  '#24536E': '#74B0D1',
+  '#4F6478': '#74B0D1',
   '#4F726C': '#B7DDD5',
-  '#3D7956': '#4CC38A',
+  '#3D7956': '#63C29B',
   '#94566A': '#D8A6B4',
   '#B47A8C': '#D8A6B4',
 };
@@ -122,7 +122,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
   const displayColor = (color: string): string => {
     const key = color.toUpperCase();
     return isDark
-      ? GOAL_DARK_ACCENTS[key] ?? '#E5A94E'
+      ? GOAL_DARK_ACCENTS[key] ?? '#E0A967'
       : GOAL_LIGHT_ACCENTS[key] ?? color;
   };
 
@@ -133,7 +133,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
   const [savedValue, setSavedValue] = useState(0);
   const [targetDateISO, setTargetDateISO] = useState<string>('');
   const [selectedIcon, setSelectedIcon] = useState<SavingsGoalIcon>('shield');
-  const [selectedColor, setSelectedColor] = useState<string>('#1B6B4A');
+  const [selectedColor, setSelectedColor] = useState<string>('#165E47');
   const [showCalendar, setShowCalendar] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -157,7 +157,7 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
         setSavedValue(0);
         setTargetDateISO('');
         setSelectedIcon('shield');
-        setSelectedColor('#1B6B4A');
+        setSelectedColor('#165E47');
       }
     }
   }, [visible, editingGoal]);
@@ -439,14 +439,16 @@ export const SavingsGoalFormModal: React.FC<SavingsGoalFormModalProps> = ({
           </ScrollView>
         </View>
 
-        <NepaliCalendarModal
-          visible={showCalendar}
-          selectedDateISO={targetDateISO || todayISO}
-          onSelectDate={(iso) => setTargetDateISO(iso)}
-          onClose={() => setShowCalendar(false)}
-          accentColor={displayColor(selectedColor)}
-          title="Select Target Date"
-        />
+        {showCalendar && (
+          <NepaliCalendarModal
+            visible={showCalendar}
+            selectedDateISO={targetDateISO || todayISO}
+            onSelectDate={(iso) => setTargetDateISO(iso)}
+            onClose={() => setShowCalendar(false)}
+            accentColor={displayColor(selectedColor)}
+            title="Select Target Date"
+          />
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -515,7 +517,7 @@ const styles = StyleSheet.create({
   clearDateText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#BD342D',
+    color: '#A9322C',
   },
   textInput: {
     borderWidth: 1,
@@ -558,7 +560,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   errorText: {
-    color: '#BD342D',
+    color: '#A9322C',
     fontSize: 12,
     fontWeight: '700',
     marginBottom: 10,

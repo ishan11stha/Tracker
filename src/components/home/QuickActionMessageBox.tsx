@@ -69,12 +69,40 @@ export function QuickActionMessageBox({
   isDark = false,
 }: QuickActionMessageBoxProps) {
   const processQuickCommand = useVaultStore((s) => s.processQuickCommand);
+  const transactions = useVaultStore((s) => s.transactions);
   const appLanguage = useVaultStore((s) => s.settings.language);
   const currency = useVaultStore((s) => s.settings.currency);
   const theme = getThemeColors(isDark);
 
+  // Derive top frequent recent expenses for 1-tap quick-spend chips
+  const quickTemplates = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const t of transactions) {
+      if (t.type !== 'expense' || t.toAccountId) continue;
+      const key = `${t.title.trim().toLowerCase()}_${Math.round(t.amount)}`;
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else if (t.title.trim()) {
+        counts.set(key, {
+          label: `${t.title.trim()} ${Math.round(t.amount)}`,
+          count: 1,
+        });
+      }
+    }
+    const top = [...counts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3)
+      .map((item) => ({ label: item.label, instant: true }));
+    if (top.length > 0) return top;
+    return [
+      { label: 'Coffee 150', instant: false },
+      { label: 'Gym 30 mins', instant: false },
+      { label: 'Pay rent tomorrow 9am', instant: false },
+    ];
+  }, [transactions]);
+
   const [inputVal, setInputVal] = useState('');
-  const [isFocused, setIsFocused] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -339,7 +367,7 @@ export function QuickActionMessageBox({
             ) : (
               <CheckCircle2
                 size={15}
-                color={isDark ? '#4CC38A' : '#1B6B4A'}
+                color={isDark ? '#63C29B' : '#165E47'}
                 style={{ marginRight: 6 }}
               />
             )}
@@ -403,8 +431,8 @@ export function QuickActionMessageBox({
             backgroundColor: theme.card,
             borderColor: isListening
               ? isDark
-                ? '#EB6F6A'
-                : '#BD342D'
+                ? '#E67A73'
+                : '#A9322C'
               : theme.border,
           },
         ]}
@@ -426,8 +454,8 @@ export function QuickActionMessageBox({
             color={
               isListening
                 ? isDark
-                  ? '#EB6F6A'
-                  : '#BD342D'
+                  ? '#E67A73'
+                  : '#A9322C'
                 : isDark
                   ? '#A9C0D4'
                   : '#1C1E1C'
@@ -439,8 +467,6 @@ export function QuickActionMessageBox({
           style={[styles.textInput, { color: theme.textPrimary }]}
           value={inputVal}
           onChangeText={setInputVal}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
           placeholder={
             isListening
               ? 'Listening... say "paid 12 for coffee" or "remind 7am"'
@@ -449,8 +475,8 @@ export function QuickActionMessageBox({
           placeholderTextColor={
             isListening
               ? isDark
-                ? '#EB6F6A'
-                : '#BD342D'
+                ? '#E67A73'
+                : '#A9322C'
               : theme.textMuted
           }
           accessibilityLabel="Quick add command"
@@ -483,7 +509,7 @@ export function QuickActionMessageBox({
             styles.micButton,
             {
               backgroundColor: isListening
-                ? '#BD342D'
+                ? '#A9322C'
                 : isDark
                   ? 'rgba(195, 216, 233, 0.14)'
                   : '#ECE8DE',
@@ -524,7 +550,7 @@ export function QuickActionMessageBox({
               color={
                 inputVal.trim().length > 0
                   ? isDark
-                    ? '#0E0F12'
+                    ? '#101211'
                     : '#FFFFFF'
                   : theme.textMuted
               }
@@ -535,11 +561,9 @@ export function QuickActionMessageBox({
               color={
                 inputVal.trim().length > 0
                   ? isDark
-                    ? '#0E0F12'
+                    ? '#101211'
                     : '#FFFFFF'
-                  : isDark
-                    ? '#7A7E76'
-                    : '#6C6F68'
+                  : theme.textMuted
               }
               strokeWidth={2.8}
             />
@@ -552,7 +576,7 @@ export function QuickActionMessageBox({
           style={[
             styles.previewPill,
             {
-              backgroundColor: isDark ? '#16181D' : '#ECE8DE',
+              backgroundColor: theme.card,
               borderColor: theme.border,
             },
           ]}
@@ -569,7 +593,7 @@ export function QuickActionMessageBox({
         </View>
       )}
 
-      {isFocused && inputVal.length === 0 && !feedback && !isListening && (
+      {inputVal.length === 0 && !feedback && !isListening && (
         <View
           style={{
             flexDirection: 'row',
@@ -578,14 +602,16 @@ export function QuickActionMessageBox({
             marginTop: 7,
           }}
         >
-          {[
-            'Paid 12 for coffee',
-            'Remind gym 7am daily',
-            'Salary 3000',
-          ].map((sample) => (
+          {quickTemplates.map((tpl) => (
             <TouchableOpacity
-              key={sample}
-              onPress={() => setInputVal(sample)}
+              key={tpl.label}
+              onPress={() => {
+                if (tpl.instant) {
+                  void handleSubmitRef.current(tpl.label);
+                } else {
+                  setInputVal(tpl.label);
+                }
+              }}
               style={{
                 paddingHorizontal: 9,
                 paddingVertical: 4,
@@ -602,7 +628,7 @@ export function QuickActionMessageBox({
                   color: theme.textSecondary,
                 }}
               >
-                {sample}
+                {tpl.instant ? `+ ${tpl.label}` : tpl.label}
               </Text>
             </TouchableOpacity>
           ))}

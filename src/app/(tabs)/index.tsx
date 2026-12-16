@@ -171,7 +171,7 @@ export default function DashboardScreen() {
     const lastMs = Date.parse(settings.lastBackupAt);
     if (!Number.isFinite(lastMs)) return true;
     const ageDays = (Date.now() - lastMs) / 86_400_000;
-    return ageDays >= 30;
+    return ageDays >= 14;
   }, [
     backupNudgeDismissed,
     transactions.length,
@@ -448,11 +448,6 @@ export default function DashboardScreen() {
       router.push('/(tabs)/tracker');
     }
   }, [nextUp, router, toggleActivityStatus, todayISO]);
-
-  const totalItemUnits = useMemo(
-    () => items.reduce((acc, i) => acc + (i.quantity || 1), 0),
-    [items]
-  );
 
   // Modal states
   const [txnModalVisible, setTxnModalVisible] = useState(false);
@@ -742,7 +737,7 @@ export default function DashboardScreen() {
               label: 'Transfer',
               a11y: 'Transfer between wallets',
               Icon: ArrowLeftRight,
-              color: isDark ? '#5EA8D6' : '#1C5D7A',
+              color: theme.info,
               onPress: openQuickTransfer,
             },
             {
@@ -750,7 +745,7 @@ export default function DashboardScreen() {
               label: 'Item',
               a11y: 'Add item',
               Icon: Package,
-              color: isDark ? '#5EA8D6' : '#1C5D7A',
+              color: theme.info,
               onPress: () => setItemModalVisible(true),
             },
             {
@@ -758,7 +753,7 @@ export default function DashboardScreen() {
               label: 'Habit',
               a11y: 'Log habit or activity',
               Icon: Activity,
-              color: isDark ? '#E5A94E' : '#8E520E',
+              color: theme.warning,
               onPress: () => setActivityModalVisible(true),
             },
             {
@@ -766,7 +761,7 @@ export default function DashboardScreen() {
               label: 'Alert',
               a11y: 'Create reminder alert',
               Icon: Bell,
-              color: isDark ? '#E87E6B' : '#B8432E',
+              color: isDark ? '#E48978' : '#9E4234',
               onPress: () => setReminderModalVisible(true),
             },
             {
@@ -774,7 +769,7 @@ export default function DashboardScreen() {
               label: 'Goals',
               a11y: 'Open savings goals',
               Icon: Target,
-              color: isDark ? '#4CC38A' : '#1B6B4A',
+              color: theme.income,
               onPress: () => router.push('/goals'),
             },
             {
@@ -782,7 +777,7 @@ export default function DashboardScreen() {
               label: 'Wallets',
               a11y: 'Manage wallets',
               Icon: Wallet,
-              color: isDark ? '#5EA8D6' : '#1C5D7A',
+              color: theme.info,
               onPress: () => setWalletsModalVisible(true),
             },
           ].map(({ key, label, a11y, Icon, color, onPress }) => (
@@ -824,79 +819,7 @@ export default function DashboardScreen() {
         {/* 4. SINGLE-LINE SMART COMMAND BAR */}
         <QuickActionMessageBox isDark={isDark} />
 
-        {/* 5. COMPACT 4-MODULE PULSE BAR (Icon + Count only) */}
-        <View
-          style={[
-            styles.statsStrip,
-            { backgroundColor: theme.card, borderColor: theme.border },
-          ]}
-        >
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => router.push('/goals')}
-            accessibilityRole="button"
-            accessibilityLabel={`${savingsGoals.length} savings goals`}
-            style={styles.stripCell}
-          >
-            <Target size={17} color={isDark ? '#4CC38A' : '#1B6B4A'} />
-            <Text style={[styles.stripNum, { color: theme.textPrimary }]}>
-              {savingsGoals.length}
-            </Text>
-          </TouchableOpacity>
-
-          <View
-            style={[styles.stripDivider, { backgroundColor: theme.divider }]}
-          />
-
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => router.push('/(tabs)/items')}
-            accessibilityRole="button"
-            accessibilityLabel={`${totalItemUnits} items`}
-            style={styles.stripCell}
-          >
-            <Package size={17} color={isDark ? '#5EA8D6' : '#1C5D7A'} />
-            <Text style={[styles.stripNum, { color: theme.textPrimary }]}>
-              {totalItemUnits}
-            </Text>
-          </TouchableOpacity>
-
-          <View
-            style={[styles.stripDivider, { backgroundColor: theme.divider }]}
-          />
-
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => router.push('/(tabs)/tracker')}
-            accessibilityRole="button"
-            accessibilityLabel={`${completedTodayCount} of ${scheduledHabits.length} habits completed today`}
-            style={styles.stripCell}
-          >
-            <Activity size={17} color={isDark ? '#E5A94E' : '#8E520E'} />
-            <Text style={[styles.stripNum, { color: theme.textPrimary }]}>
-              {completedTodayCount}/{scheduledHabits.length}
-            </Text>
-          </TouchableOpacity>
-
-          <View
-            style={[styles.stripDivider, { backgroundColor: theme.divider }]}
-          />
-
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => router.push('/(tabs)/reminders')}
-            accessibilityRole="button"
-            accessibilityLabel={`${pendingReminders.length} pending alerts`}
-            style={styles.stripCell}
-          >
-            <Bell size={17} color={isDark ? '#E87E6B' : '#B8432E'} />
-            <Text style={[styles.stripNum, { color: theme.textPrimary }]}>
-              {pendingReminders.length}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* 5.5. INTERACTIVE DAILY HABITS CARD (above Recent & Schedule) */}
+        {/* 5. INTERACTIVE DAILY HABITS CARD (above Recent & Schedule) */}
         <DailyHabitsCard
           allActivities={activities}
           dayActivities={homeDayHabits}
@@ -941,7 +864,7 @@ export default function DashboardScreen() {
         >
           <View style={styles.feedHeaderRow}>
             <Text style={[styles.sectionCardTitle, { color: theme.textPrimary }]}>
-              Recent Movements
+              Recent
             </Text>
 
             <TouchableOpacity
@@ -1091,7 +1014,7 @@ export default function DashboardScreen() {
         >
           <View style={styles.feedHeaderRow}>
             <Text style={[styles.sectionCardTitle, { color: theme.textPrimary }]}>
-              Today&apos;s Schedule
+              Today
             </Text>
 
             <TouchableOpacity
@@ -1288,27 +1211,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 12,
     borderWidth: 1,
-  },
-  statsStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 11,
-    marginBottom: 12,
-  },
-  stripCell: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 3,
-  },
-  stripDivider: {
-    width: 1,
-    height: 24,
-  },
-  stripNum: {
-    fontSize: 15,
-    fontWeight: '700',
   },
   feedCard: {
     borderRadius: 18,
