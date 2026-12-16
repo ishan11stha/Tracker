@@ -118,8 +118,6 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS items (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL,
-      recurrence TEXT DEFAULT 'none',
-      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       category TEXT NOT NULL,
       purchasePrice REAL NOT NULL DEFAULT 0,
@@ -148,8 +146,6 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS activities (
       id TEXT PRIMARY KEY NOT NULL,
       title TEXT NOT NULL,
-      recurrence TEXT DEFAULT 'none',
-      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       category TEXT NOT NULL,
       dateISO TEXT NOT NULL,
@@ -168,8 +164,6 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS reminders (
       id TEXT PRIMARY KEY NOT NULL,
       title TEXT NOT NULL,
-      recurrence TEXT DEFAULT 'none',
-      imageUri TEXT DEFAULT '',
       description TEXT DEFAULT '',
       dateISO TEXT NOT NULL,
       timeString TEXT NOT NULL,

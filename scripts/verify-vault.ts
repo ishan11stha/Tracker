@@ -1223,6 +1223,24 @@ assert(
     backupRoundtrip.data.reminders[0].cancelledDates?.['2026-12-09'] === 'Holiday',
   'Backup schema must preserve reminder completedDates, cancelledDates, and custom statuses'
 );
+
+// Verify no CREATE TABLE block in src/db/database.ts contains duplicate column names
+const dbSource = readFileSync(
+  new URL('../src/db/database.ts', import.meta.url),
+  'utf8'
+);
+for (const match of dbSource.matchAll(
+  /CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\);/g
+)) {
+  const table = match[1];
+  const cols = match[2]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('--') && !/^(FOREIGN|PRIMARY|UNIQUE|CHECK)\b/i.test(l))
+    .map((l) => l.split(/\s+/)[0]);
+  const dup = cols.find((c, i) => cols.indexOf(c) !== i);
+  assert(!dup, `Duplicate column "${dup}" found in CREATE TABLE ${table}`);
+}
 console.log('24. Per-Date Reminder Cancellation & Custom Field Schema Parity: PASSED\n');
 
 console.log('✅ ALL VAULT CORE & ARCHITECTURAL CHECKS PASSED!');
